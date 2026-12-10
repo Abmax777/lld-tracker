@@ -22,7 +22,13 @@ async function openDb({ url = process.env.DATABASE_URL, dataDir = process.env.PG
       connectionString: u.toString(),
       ssl: noTls ? false : { rejectUnauthorized: true },
       max: 5,
+      // Without this, a wrong or unreachable host makes pg wait forever.
+      connectionTimeoutMillis: 15000,
+      idleTimeoutMillis: 30000,
     });
+    // An idle connection that the server drops (Neon suspends idle computes)
+    // emits an error on the pool; log it instead of crashing the process.
+    pool.on("error", (e) => console.error("Database connection dropped:", e.message));
     return {
       kind: "postgres",
       query: (sql, params) => pool.query(sql, params),
