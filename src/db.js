@@ -11,9 +11,16 @@ const pg = require("pg");
 
 async function openDb({ url = process.env.DATABASE_URL, dataDir = process.env.PGLITE_DIR } = {}) {
   if (url) {
+    // Neon's connection string carries sslmode=require. We remove it from the
+    // URL and set TLS ourselves: verify the server's certificate (Neon uses a
+    // public CA), and skip TLS only for a local database that asks for that.
+    const u = new URL(url);
+    const noTls = u.searchParams.get("sslmode") === "disable";
+    u.searchParams.delete("sslmode");
+    u.searchParams.delete("channel_binding");
     const pool = new pg.Pool({
-      connectionString: url,
-      ssl: /sslmode=disable/.test(url) ? false : { rejectUnauthorized: false },
+      connectionString: u.toString(),
+      ssl: noTls ? false : { rejectUnauthorized: true },
       max: 5,
     });
     return {
