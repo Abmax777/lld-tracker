@@ -1,0 +1,146 @@
+// End-to-end tests of the HTTP API against an in-memory Postgres (PGlite).
+const { test, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const request = require("supertest");
+const { openDb } = require("../src/db");
+const { migrate } = require("../src/migrate");
+const { createApp } = require("../src/app");
+const { makeToken } = require("../src/auth");
+const P = require("../src/problems");
+
+const SECRET = "test-secret";
+let db, app, cookie;
+
+before(async () => {
+  db = await openDb({ url: "" });
+  await migrate(db);
+  app = createApp({ db, password: "correct horse", secret: SECRET, tz: "Asia/Kolkata" });
+  cookie = `lld_session=${makeToken(SECRET)}`;
+});
+after(() => db.close());
+
+const auth = (r) => r.set("Cookie", cookie);
+
+test("migrations are safe to run twice", async () => {
+  await migrate(db);
+  const { rows } = await db.query("SELECT count(*)::int AS n FROM problems");
+  assert.equal(rows[0].n, 20);
+});
+
+test("API refuses requests without a login, page redirects", async () => {
+  await request(app).get("/api/problems").expect(401);
+  const r = await request(app).get("/").expect(302);
+  assert.equal(r.headers.location, "/login");
+});
+
+test("login: wrong password refused, right one sets a cookie", async () => {
+  await request(app).post("/api/login").send({ password: "nope" }).expect(401);
+  const r = await request(app).post("/api/login").send({ password: "correct horse" }).expect(200);
+  const set = r.headers["set-cookie"][0];
+  assert.match(set, /lld_session=\d+\./);
+  assert.match(set, /HttpOnly/);
+  await request(app).get("/api/problems").set("Cookie", set.split(";")[0]).expect(200);
+});
+
+test("tampered or expired cookie is refused", async () => {
+  const [exp] = makeToken(SECRET).split(".");
+  await request(app).get("/api/problems").set("Cookie", `lld_session=${exp}.forged`).expect(401);
+  const old = makeToken(SECRET, Date.now() - 31 * 24 * 3600 * 1000);
+  await request(app).get("/api/problems").set("Cookie", `lld_session=${old}`).expect(401);
+});
+
+test("problems come back in order with the twist sealed", async () => {
+  const r = await auth(request(app).get("/api/problems")).expect(200);
+  assert.equal(r.body[0].id, "tic-tac-toe");
+  assert.equal(r.body[0].twist, null);
+  assert.equal(r.body[0].twistLocked, true);
+  assert.deepEqual(r.body[0].progress.steps, [0, 0, 0, 0, 0]);
+});
+
+test("ticking the first-version step opens the twist", async () => {
+  const r = await auth(request(app).patch("/api/problems/tic-tac-toe/progress")).send({ steps: [1, 1, 1, 0, 0] }).expect(200);
+  assert.equal(r.body.twistLocked, false);
+  assert.match(r.body.twist, /N×N/);
+});
+
+test("twist step can't be ticked without a first version", async () => {
+  const r = await auth(request(app).patch("/api/problems/parking-lot/progress")).send({ steps: [1, 1, 0, 1, 0] }).expect(200);
+  assert.deepEqual(r.body.progress.steps, [1, 1, 0, 0, 0]);
+});
+
+test("partial updates leave other fields alone", async () => {
+  await auth(request(app).patch("/api/problems/snake-ladder/progress")).send({ notes: "hello", files: 3 }).expect(200);
+  const r = await auth(request(app).patch("/api/problems/snake-ladder/progress")).send({ addMins: 25 }).expect(200);
+  assert.equal(r.body.progress.notes, "hello");
+  assert.equal(r.body.progress.files, 3);
+  assert.equal(r.body.progress.mins, 25);
+  const r2 = await auth(request(app).patch("/api/problems/snake-ladder/progress")).send({ addMins: 5 }).expect(200);
+  assert.equal(r2.body.progress.mins, 30);
+});
+
+test("review step sets the done date and a redo 7 days later; unticking clears it", async () => {
+  const r = await auth(request(app).patch("/api/problems/vending-machine/progress")).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
+  const today = P.today("Asia/Kolkata");
+  assert.equal(r.body.progress.doneOn, today);
+  assert.equal(r.body.progress.redoDue, P.addDays(today, 7));
+  assert.equal(r.body.progress.isDue, false);
+  const r2 = await auth(request(app).patch("/api/problems/vending-machine/progress")).send({ redone: true }).expect(200);
+  assert.equal(r2.body.progress.redoneOn, today);
+  const r3 = await auth(request(app).patch("/api/problems/vending-machine/progress")).send({ steps: [1, 1, 1, 1, 0] }).expect(200);
+  assert.equal(r3.body.progress.doneOn, null);
+  assert.equal(r3.body.progress.redoneOn, null);
+});
+
+test("a redo becomes due after 7 days", async () => {
+  await auth(request(app).patch("/api/problems/library/progress")).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
+  await db.query("UPDATE progress SET done_on = $1 WHERE problem_id = 'library'", [P.addDays(P.today("Asia/Kolkata"), -7)]);
+  const r = await auth(request(app).get("/api/problems/library")).expect(200);
+  assert.equal(r.body.progress.isDue, true);
+});
+
+test("redo can't be marked before the review step", async () => {
+  await auth(request(app).patch("/api/problems/elevator/progress")).send({ redone: true }).expect(409);
+});
+
+test("bad input is rejected with a clear message", async () => {
+  const r = await auth(request(app).patch("/api/problems/logger/progress")).send({ steps: [1, 2, 0] }).expect(400);
+  assert.match(r.body.error, /steps/);
+  await auth(request(app).patch("/api/problems/logger/progress")).send({ files: -1 }).expect(400);
+  await auth(request(app).patch("/api/problems/logger/progress")).send({ notes: 5 }).expect(400);
+  await auth(request(app).patch("/api/problems/nope/progress")).send({ notes: "x" }).expect(404);
+  await auth(request(app).patch("/api/problems/logger/progress")).set("Content-Type", "application/json").send("{bad").expect(400);
+});
+
+test("custom problems: create, twist sealed, delete; built-ins can't be deleted", async () => {
+  await auth(request(app).post("/api/problems")).send({ title: "", requirements: ["a"] }).expect(400);
+  await auth(request(app).post("/api/problems")).send({ title: "X", requirements: [] }).expect(400);
+  const r = await auth(request(app).post("/api/problems"))
+    .send({ title: "Meeting rooms", requirements: ["Book a room", " ", "No overlaps"], twist: "Recurring bookings" }).expect(201);
+  assert.match(r.body.id, /^custom-/);
+  assert.deepEqual(r.body.requirements, ["Book a room", "No overlaps"]);
+  assert.equal(r.body.twist, null);
+  const list = (await auth(request(app).get("/api/problems"))).body;
+  assert.equal(list.at(-1).id, r.body.id);
+  await auth(request(app).delete("/api/problems/tic-tac-toe")).expect(409);
+  await auth(request(app).delete(`/api/problems/${r.body.id}`)).expect(204);
+  await auth(request(app).get(`/api/problems/${r.body.id}`)).expect(404);
+});
+
+test("export includes everything", async () => {
+  const r = await auth(request(app).get("/api/export")).expect(200);
+  assert.equal(r.body.problems.length, 20);
+  assert.ok(r.body.progress.length > 0);
+  assert.match(r.headers["content-disposition"], /attachment/);
+});
+
+test("login is rate limited after 10 wrong tries", async () => {
+  const fresh = createApp({ db, password: "pw-1234567890", secret: SECRET });
+  for (let i = 0; i < 10; i++) await request(fresh).post("/api/login").send({ password: "x" }).expect(401);
+  await request(fresh).post("/api/login").send({ password: "pw-1234567890" }).expect(429);
+});
+
+test("today() uses the app time zone, not the server's", () => {
+  // 20:00 UTC on Jan 1 is already Jan 2 in India.
+  assert.equal(P.today("Asia/Kolkata", new Date("2027-01-01T20:00:00Z")), "2027-01-02");
+  assert.equal(P.addDays("2027-02-26", 7), "2027-03-05");
+});

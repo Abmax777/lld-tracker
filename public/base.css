@@ -1,0 +1,16 @@
+/* Shared look: white workbook, ink #101418, one yellow highlight, Manrope. Follows the system light/dark setting. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mut:light-dark(#5a6572,#9aa5b1);--line:light-dark(#e3e7eb,#262d35);--soft:light-dark(#f4f6f8,#171d23);--y:#ffd84a;--yink:#101418;--ok:light-dark(#1f7a4d,#5fd39a);--bad:light-dark(#a32d2d,#f09595);--acc:light-dark(#2b5cd6,#8fb0ff)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{margin:0;line-height:1.1;text-wrap:balance}
+button,input,textarea{font:inherit;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--soft);cursor:pointer}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+a{color:var(--acc)}
+.fld label{display:block;font-size:14px;font-weight:600;margin-bottom:4px}
+.fld input,.fld textarea{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--bg);font-size:16px}
+.fld textarea{min-height:96px;resize:vertical}
+.err{color:var(--bad);font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}

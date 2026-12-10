@@ -1,0 +1,28 @@
+{
+  "name": "lld-tracker",
+  "version": "1.0.0",
+  "description": "Personal tracker for low level design and machine coding practice",
+  "main": "src/server.js",
+  "directories": {
+    "test": "test"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test"
+  },
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "express": "^4.22.3",
+    "mermaid": "^11.17.2",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=20"
+  }
+}

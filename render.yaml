@@ -1,0 +1,23 @@
+# Render Blueprint: lets Render create the web service from this file.
+# The database lives on Neon (Render's free Postgres expires after 90 days).
+services:
+  - type: web
+    name: lld-tracker
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22"
+      - key: APP_TZ
+        value: Asia/Kolkata
+      - key: SESSION_SECRET
+        generateValue: true   # Render makes a random one
+      - key: APP_PASSWORD
+        sync: false           # you type this in the dashboard
+      - key: DATABASE_URL
+        sync: false           # paste Neon's connection string
