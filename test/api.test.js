@@ -152,23 +152,43 @@ test("redo: blank sheet, first attempt hidden and locked until finished, then bo
   assert.equal(r.body.attempts.redo.nouns, "User, Expense, Strategy");
 });
 
-test("rough page: text and sketch save, clamp to the page, and stay hidden during a redo", async () => {
+test("rough sheet: notes and strokes save, clamp to the sheet, and stay hidden during a redo", async () => {
   const id = "rate-limiter";
-  let r = await A(id).send({ roughText: "token bucket? ROUGH-FIRST", roughSketch: [{ c: "ink", w: 3, p: [10.4, 20.6, 1200, -5] }] }).expect(200);
-  assert.equal(r.body.attempts.first.roughText, "token bucket? ROUGH-FIRST");
-  assert.deepEqual(r.body.attempts.first.roughSketch, [{ c: "ink", w: 3, p: [10, 21, 1000, 0] }]);
+  let r = await A(id).send({
+    roughNotes: [{ id: "a1", x: 40.4, y: 30, w: 360, text: "token bucket? ROUGH-FIRST" }, { id: "a2", x: 5000, y: -9, w: 10, text: "" }],
+    roughSketch: [{ c: "ink", w: 3, p: [10.4, 20.6, 2000, -5] }],
+  }).expect(200);
+  const first = r.body.attempts.first;
+  assert.deepEqual(first.roughNotes[0], { id: "a1", x: 40, y: 30, w: 360, text: "token bucket? ROUGH-FIRST" });
+  assert.deepEqual(first.roughNotes[1], { id: "a2", x: 1140, y: 0, w: 80, text: "" });
+  assert.deepEqual(first.roughSketch, [{ c: "ink", w: 3, p: [10, 21, 1200, 0] }]);
+  await A(id).send({ roughNotes: [{ id: "x", x: 1, y: 1, w: 100, text: "" }, { id: "x", x: 1, y: 1, w: 100, text: "" }] }).expect(400);
+  await A(id).send({ roughNotes: [{ id: "bad id!", x: 1, y: 1, w: 100, text: "" }] }).expect(400);
+  await A(id).send({ roughNotes: [{ id: "y", x: "a", y: 1, w: 100, text: "" }] }).expect(400);
   await A(id).send({ roughSketch: [{ c: "purple", w: 3, p: [1, 2] }] }).expect(400);
   await A(id).send({ roughSketch: [{ c: "ink", w: 3, p: [1] }] }).expect(400);
-  await A(id).send({ roughSketch: [{ c: "ink", w: 99, p: [1, 2] }] }).expect(400);
   await A(id).send({ roughSketch: "x" }).expect(400);
   await PR(id).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
   r = await auth(request(app).post(`/api/problems/${id}/redo`)).expect(200);
   assert.ok(!JSON.stringify(r.body).includes("ROUGH-FIRST"));
-  assert.equal(r.body.attempts.redo.roughText, "");
+  assert.deepEqual(r.body.attempts.redo.roughNotes, []);
   assert.deepEqual(r.body.attempts.redo.roughSketch, []);
-  await A(id).send({ roughText: "peek" }).expect(409);
-  r = await A(id, 2).send({ roughText: "redo scratch" }).expect(200);
-  assert.equal(r.body.attempts.redo.roughText, "redo scratch");
+  await A(id).send({ roughNotes: [] }).expect(409);
+  r = await A(id, 2).send({ roughNotes: [{ id: "r", x: 0, y: 0, w: 300, text: "redo scratch" }] }).expect(200);
+  assert.equal(r.body.attempts.redo.roughNotes[0].text, "redo scratch");
+});
+
+test("migration 5 turns old rough text into a note and rescales old strokes", async () => {
+  const fresh = await openDb({ url: "" });
+  await migrate(fresh);
+  await fresh.query("DELETE FROM schema_migrations WHERE id = 5");
+  await fresh.query("ALTER TABLE attempts DROP COLUMN rough_notes");
+  await fresh.query(`INSERT INTO attempts (problem_id, n, rough_text, rough_sketch) VALUES ('chess', 1, 'line one\nline two', '[{"c":"red","w":3,"p":[100,200,500,600]}]')`);
+  await migrate(fresh);
+  const { rows } = await fresh.query("SELECT rough_notes, rough_sketch FROM attempts WHERE problem_id = 'chess'");
+  assert.deepEqual(rows[0].rough_notes, [{ id: "old", x: 40, y: 40, w: 560, text: "line one\nline two" }]);
+  assert.deepEqual(rows[0].rough_sketch, [{ c: "red", w: 3, p: [120, 372, 600, 852] }]);
+  await fresh.close();
 });
 
 test("bad input is rejected with a clear message", async () => {

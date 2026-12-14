@@ -88,6 +88,32 @@ const MIGRATIONS = [
       await db.query(`ALTER TABLE attempts ADD COLUMN rough_sketch JSONB NOT NULL DEFAULT '[]'`);
     },
   },
+  {
+    id: 5,
+    name: "rough sheet: text notes placed on the page, page 1200 px wide",
+    async up(db) {
+      // [{ "id": "k3f9", "x": 40, "y": 40, "w": 360, "text": "..." }] in page pixels
+      await db.query(`ALTER TABLE attempts ADD COLUMN rough_notes JSONB NOT NULL DEFAULT '[]'`);
+      // The old free-text box becomes a note at the top left; old strokes were
+      // drawn on a 1000-unit-wide page, so scale them to the 1200 px sheet.
+      // rough_text stays in the table but is no longer used.
+      const { rows } = await db.query(
+        `SELECT problem_id, n, rough_text, rough_sketch FROM attempts WHERE rough_text <> '' OR rough_sketch <> '[]'::jsonb`
+      );
+      for (const r of rows) {
+        const notes = r.rough_text ? [{ id: "old", x: 40, y: 40, w: 560, text: r.rough_text }] : [];
+        const shift = r.rough_text ? r.rough_text.split("\n").length * 26 + 80 : 0; // keep old drawings below the old text
+        const strokes = (r.rough_sketch || []).map((s) => ({
+          ...s,
+          p: s.p.map((v, i) => Math.round(v * 1.2 + (i % 2 ? shift : 0))),
+        }));
+        await db.query(
+          `UPDATE attempts SET rough_notes = $3, rough_sketch = $4 WHERE problem_id = $1 AND n = $2`,
+          [r.problem_id, r.n, JSON.stringify(notes), JSON.stringify(strokes)]
+        );
+      }
+    },
+  },
 ];
 
 async function migrate(db, log = () => {}) {

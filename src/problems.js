@@ -80,7 +80,7 @@ function toAttempt(a) {
     review: a.review,
     filesTouched: a.files_touched ?? null,
     mins: a.mins ?? null,
-    roughText: a.rough_text ?? "",
+    roughNotes: a.rough_notes || [],
     roughSketch: a.rough_sketch || [],
     startedOn: a.started_on || null,
   };
@@ -195,13 +195,32 @@ const ATTEMPT_FIELDS = {
   review: ["review", (v) => optText(v, "review", 20000)],
   filesTouched: ["files_touched", (v) => optInt(v, "filesTouched", 1000)],
   mins: ["mins", (v) => optInt(v, "mins", 100000)],
-  roughText: ["rough_text", (v) => optText(v, "roughText", 100000)],
+  roughNotes: ["rough_notes", (v) => JSON.stringify(notes(v))],
   roughSketch: ["rough_sketch", (v) => JSON.stringify(sketch(v))],
 };
 
-// Sketch strokes: colour key, line width, flat list of x,y points in page units.
+// The rough sheet is 1200 px wide and grows downward. Coordinates are sheet pixels.
 const INK = new Set(["ink", "blue", "red", "green"]);
-const PAGE_W = 1000, PAGE_H = 1400;
+const PAGE_W = 1200, PAGE_H = 20000;
+const clampNum = (n, lo, hi) => Math.round(Math.min(Math.max(n, lo), hi));
+
+// Text placed on the sheet: id, position, width, text.
+function notes(v) {
+  if (!Array.isArray(v) || v.length > 500) throw new HttpError(400, "roughNotes must be a list of at most 500 notes");
+  let total = 0;
+  const ids = new Set();
+  return v.map((t) => {
+    if (!t || typeof t !== "object" || typeof t.id !== "string" || !/^[A-Za-z0-9_-]{1,24}$/.test(t.id) || ids.has(t.id)) {
+      throw new HttpError(400, "each note needs a unique id");
+    }
+    ids.add(t.id);
+    if (![t.x, t.y, t.w].every(Number.isFinite)) throw new HttpError(400, "note position and width must be numbers");
+    const text = optText(t.text ?? "", "note text", 20000);
+    total += text.length;
+    if (total > 200000) throw new HttpError(400, "the rough sheet has too much text");
+    return { id: t.id, x: clampNum(t.x, 0, PAGE_W - 60), y: clampNum(t.y, 0, PAGE_H), w: clampNum(t.w, 80, PAGE_W), text };
+  });
+}
 function sketch(v) {
   if (!Array.isArray(v) || v.length > 3000) throw new HttpError(400, "roughSketch must be a list of at most 3000 strokes");
   let points = 0;
@@ -213,7 +232,7 @@ function sketch(v) {
     if (points > 150000) throw new HttpError(400, "the sketch has too many points; clear some of it");
     const p = s.p.map((n, i) => {
       if (!Number.isFinite(n)) throw new HttpError(400, "sketch points must be numbers");
-      return Math.round(Math.min(Math.max(n, 0), i % 2 ? PAGE_H : PAGE_W));
+      return clampNum(n, 0, i % 2 ? PAGE_H : PAGE_W);
     });
     return { c: s.c, w: Math.round(s.w), p };
   });
