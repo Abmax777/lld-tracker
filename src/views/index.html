@@ -128,26 +128,69 @@ details.ref ul{margin:0 0 12px}
 .roughfab{position:fixed;right:20px;bottom:20px;z-index:19;background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;border-radius:22px;padding:0 20px}
 .rough{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;flex-direction:column}
 .rough[hidden]{display:none}
-.rbar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
+.rbar{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--bg)}
 .rbar b{font-size:15px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rbar .sp{flex:1}
-.rtools,.rsend{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}
+.rtools,.rsend{display:flex;gap:4px;align-items:center;flex-wrap:wrap;font-size:14px}
 .rtools button.small[aria-pressed=true],#stToggle[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .rsend select{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:inherit;padding:0 8px}
-.swatch{width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;border:2px solid var(--bg);outline:1px solid var(--line)}
+.swatch{width:26px;height:26px;min-height:26px;padding:0;border-radius:50%;border:2px solid var(--bg);outline:1px solid var(--line)}
 .swatch[aria-pressed=true]{outline:3px solid var(--acc)}
 .sw-ink{background:var(--k-ink)}.sw-blue{background:var(--k-blue)}.sw-red{background:var(--k-red)}.sw-green{background:var(--k-green)}
 .keys{font-size:13px;color:var(--mut)}
 .rscroll{flex:1;overflow:auto;background:var(--soft);padding:16px}
 #roughScroll:focus{outline:none}
-.rpage{position:relative;width:1200px;margin:0 auto;background-color:var(--bg);background-image:radial-gradient(var(--line) 1.3px,transparent 1.3px);background-size:24px 24px;border:1px solid var(--line);border-radius:8px}
-#roughCanvas{position:absolute;left:0;top:0;width:1200px;touch-action:none;border-radius:8px}
+.rpage{--z:1;position:relative;width:1200px;margin:0 auto;background-color:var(--bg);background-image:radial-gradient(var(--line) 1.3px,transparent 1.3px);background-size:calc(24px * var(--z)) calc(24px * var(--z));border:1px solid var(--line);border-radius:8px}
+#roughCanvas{position:absolute;left:0;top:0;touch-action:none;border-radius:8px}
 .notes{position:absolute;inset:0}
-.rough.tool-type .notes{cursor:text}
 .rough.tool-pen .notes,.rough.tool-eraser .notes{pointer-events:none}
+.rough.tool-text .notes{cursor:text}
+.rough.tool-code .notes{cursor:crosshair}
+.rough.tool-pointer .notes{cursor:default}
 .rough.tool-pen #roughCanvas{cursor:crosshair}
 .rough.tool-eraser #roughCanvas{cursor:cell}
 .note{position:absolute}
+.note textarea{display:block;width:100%;min-height:calc(34px * var(--z));margin:0;padding:calc(3px * var(--z)) calc(6px * var(--z));border:1px dashed transparent;border-radius:4px;background:transparent;color:var(--ink);font:calc(18px * var(--z))/1.5 Manrope,system-ui,sans-serif;resize:none;overflow:hidden}
+.note textarea:focus{outline:none;border-color:var(--acc)}
+.rough.tool-text .note:hover textarea{border-color:var(--line)}
+/* Pointer: boxes are picked up and moved; double-click to edit */
+.rough.tool-pointer .note:not(.editing) textarea,.rough.tool-pointer .codebox:not(.editing) .cmwrap{pointer-events:none}
+.rough.tool-pointer .note,.rough.tool-pointer .codebox{cursor:move}
+.note.sel textarea,.codebox.sel{outline:2px solid var(--acc);outline-offset:2px}
+.grip,.wgrip{position:absolute;opacity:0;touch-action:none}
+.grip{left:-16px;top:6px;width:12px;height:22px;cursor:move;background-image:radial-gradient(var(--mut) 1.5px,transparent 1.6px);background-size:6px 6px}
+.wgrip{right:-5px;top:0;bottom:0;width:10px;cursor:ew-resize}
+.rough.tool-text .note:hover .grip,.rough.tool-text .note:focus-within .grip,.rough.tool-text .note:hover .wgrip,.rough.tool-pointer .note:hover .wgrip{opacity:1}
+.rough.tool-pen .note,.rough.tool-eraser .note,.rough.tool-pen .codebox,.rough.tool-eraser .codebox{opacity:.92}
+/* code boxes */
+.codebox{position:absolute;display:flex;flex-direction:column;border:1px solid var(--line);border-radius:8px;background:var(--soft);overflow:hidden}
+.cbhead{flex:none;display:flex;align-items:center;gap:6px;height:calc(24px * var(--z));padding:0 calc(8px * var(--z));font:600 calc(12px * var(--z))/1 Manrope,system-ui,sans-serif;color:var(--mut);background:var(--line);cursor:move;touch-action:none;user-select:none}
+.cmwrap{flex:1;min-height:0}
+.cmwrap .CodeMirror{height:100%;background:transparent;color:var(--ink);font:calc(14px * var(--z))/1.5 ui-monospace,Menlo,Consolas,monospace}
+.cmwrap .CodeMirror-gutters{background:transparent;border-right:1px solid var(--line)}
+.cmwrap .CodeMirror-linenumber{color:var(--mut)}
+.cmwrap .CodeMirror-cursor{border-left:2px solid var(--ink)}
+.cmwrap .CodeMirror-selected,.cmwrap .CodeMirror-focused .CodeMirror-selected{background:light-dark(#d7e3ff,#2b3a55)}
+.cmwrap .cm-keyword{color:light-dark(#7a3eb1,#c792ea)}
+.cmwrap .cm-string{color:light-dark(#2f7d32,#a5d6a7)}
+.cmwrap .cm-comment{color:var(--mut);font-style:italic}
+.cmwrap .cm-number,.cmwrap .cm-atom{color:light-dark(#b3541e,#f78c6c)}
+.cmwrap .cm-type,.cmwrap .cm-variable-3,.cmwrap .cm-def{color:light-dark(#1d5fb3,#82aaff)}
+.cmwrap .cm-variable,.cmwrap .cm-property,.cmwrap .cm-operator{color:var(--ink)}
+.cmwrap .CodeMirror-matchingbracket{color:var(--ok)!important;font-weight:700;outline:1px solid var(--ok)}
+.cmwrap .CodeMirror-nonmatchingbracket{color:var(--bad)!important}
+.cbresize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,var(--mut) 50%,var(--mut) 58%,transparent 58%,transparent 70%,var(--mut) 70%,var(--mut) 78%,transparent 78%)}
+.draftbox{position:absolute;border:2px dashed var(--acc);border-radius:8px;pointer-events:none}
+.draftbox[hidden]{display:none}
+/* toolbar extras */
+@media(max-width:1500px){.rbar>b{display:none}}
+.rsend select{max-width:150px}
+.zoom #zoomReset{min-width:56px;padding:0 8px;font-variant-numeric:tabular-nums}
+.pagemenu{position:relative}
+.pagemenu summary{list-style:none;min-height:36px;display:flex;align-items:center;padding:0 12px;font-size:14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);cursor:pointer}
+.pagemenu summary::-webkit-details-marker{display:none}
+.pagemenu .menu{position:absolute;top:42px;left:0;z-index:5;display:grid;gap:6px;padding:8px;min-width:170px;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.pagemenu .menu button{justify-content:flex-start;text-align:left;width:100%}
 .rough{--barh:57px}
 .stpanel{position:absolute;top:calc(var(--barh) + 12px);right:24px;bottom:16px;width:min(400px,calc(100% - 48px));z-index:2;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:10px}
 .stpanel[hidden]{display:none}
@@ -156,14 +199,6 @@ details.ref ul{margin:0 0 12px}
 .stbody{overflow-y:auto;padding:14px 16px;font-size:15px;line-height:1.5}
 .stbody .stmt .brief{font-size:16px}
 .stbody .tw{margin-top:16px;border:2px solid var(--y);border-radius:8px;padding:10px 12px}
-.note textarea{display:block;width:100%;min-height:34px;margin:0;padding:3px 6px;border:1px dashed transparent;border-radius:4px;background:transparent;color:var(--ink);font:18px/1.5 Manrope,system-ui,sans-serif;resize:none;overflow:hidden}
-.note textarea:focus{outline:none;border-color:var(--acc)}
-.rough.tool-type .note:hover textarea{border-color:var(--line)}
-.grip,.wgrip{position:absolute;opacity:0;touch-action:none}
-.grip{left:-16px;top:6px;width:12px;height:22px;cursor:move;background-image:radial-gradient(var(--mut) 1.5px,transparent 1.6px);background-size:6px 6px}
-.wgrip{right:-5px;top:0;bottom:0;width:10px;cursor:ew-resize}
-.rough.tool-type .note:hover .grip,.rough.tool-type .note:focus-within .grip,.rough.tool-type .note:hover .wgrip{opacity:1}
-.rough.tool-pen .note,.rough.tool-eraser .note{opacity:.92}
 </style>
 </head>
 <body>
@@ -191,27 +226,42 @@ details.ref ul{margin:0 0 12px}
   <section class="sheet" id="sheet" aria-live="polite"><p class="empty">Loading problems…</p></section>
 </main>
 <button type="button" class="roughfab" id="roughToggle" aria-expanded="false" aria-controls="rough">Rough page</button>
-<div class="rough tool-type" id="rough" hidden role="dialog" aria-modal="true" aria-labelledby="roughTitle">
+<div class="rough tool-pointer" id="rough" hidden role="dialog" aria-modal="true" aria-labelledby="roughTitle">
   <div class="rbar">
     <b id="roughTitle">Rough page</b>
     <div class="rtools" role="toolbar" aria-label="Tools">
-      <button type="button" class="small" id="toolType" aria-pressed="true" title="Type (T)">Type</button>
+      <button type="button" class="small" id="toolPointer" aria-pressed="true" title="Pointer: select, move, Delete to remove (V)">Pointer</button>
+      <button type="button" class="small" id="toolText" aria-pressed="false" title="Text: click anywhere and type (T)">Text</button>
+      <button type="button" class="small" id="toolCode" aria-pressed="false" title="Code: drag a box, then write code in it (C)">Code</button>
       <button type="button" class="small" id="toolPen" aria-pressed="false" title="Pen (P)">Pen</button>
-      <button type="button" class="small" id="toolEraser" aria-pressed="false" title="Eraser (E)">Eraser</button>
+      <button type="button" class="small" id="toolEraser" aria-pressed="false" title="Eraser: removes pen strokes (E)">Eraser</button>
+    </div>
+    <div class="rtools" aria-label="Pen">
       <button type="button" class="swatch sw-ink" data-c="ink" aria-label="Black ink" aria-pressed="true"></button>
       <button type="button" class="swatch sw-blue" data-c="blue" aria-label="Blue" aria-pressed="false"></button>
       <button type="button" class="swatch sw-red" data-c="red" aria-label="Red" aria-pressed="false"></button>
       <button type="button" class="swatch sw-green" data-c="green" aria-label="Green" aria-pressed="false"></button>
       <button type="button" class="small" id="toolWidth" aria-pressed="false">Thick</button>
-      <button type="button" class="small" id="sketchUndo" title="Undo drawing (Ctrl/Cmd+Z)">Undo</button>
-      <button type="button" class="small danger" id="sketchClear">Clear</button>
+      <button type="button" class="small" id="sketchUndo" title="Undo (Ctrl/Cmd+Z)">Undo</button>
     </div>
     <div class="rsend">
-      <span>Add to</span>
       <select id="roughTarget" aria-label="Add the selected text to this worksheet box" title="Select text on the page, pick a worksheet box, then Add"></select>
       <button type="button" class="small primary" id="roughSend">Add</button>
       <span class="hint" id="roughMsg" role="status"></span>
     </div>
+    <div class="rtools zoom" aria-label="Zoom">
+      <button type="button" class="small" id="zoomOut" aria-label="Zoom out" title="Zoom out (Ctrl/Cmd -)">−</button>
+      <button type="button" class="small" id="zoomReset" title="Reset zoom (Ctrl/Cmd 0)">100%</button>
+      <button type="button" class="small" id="zoomIn" aria-label="Zoom in" title="Zoom in (Ctrl/Cmd +)">+</button>
+    </div>
+    <details class="pagemenu" id="pageMenu">
+      <summary class="small">Page</summary>
+      <div class="menu">
+        <button type="button" class="small" id="imgSave">Save as image</button>
+        <button type="button" class="small" id="imgCopy">Copy as image</button>
+        <button type="button" class="small danger" id="sketchClear">Clear page</button>
+      </div>
+    </details>
     <span class="sp"></span>
     <button type="button" class="small" id="stToggle" aria-pressed="true" aria-controls="stPanel" title="Show or hide the problem statement (S)">Statement</button>
     <button type="button" class="small" id="roughClose" title="Close (Esc)">Close</button>
@@ -223,7 +273,8 @@ details.ref ul{margin:0 0 12px}
   <div class="rscroll" id="roughScroll" tabindex="-1">
     <div class="rpage" id="roughPage">
       <canvas id="roughCanvas" aria-label="Sketch layer"></canvas>
-      <div class="notes" id="roughNotes" aria-label="Text on the page"></div>
+      <div class="notes" id="roughNotes" aria-label="Text and code on the page"></div>
+      <div class="draftbox" id="draftBox" hidden></div>
     </div>
   </div>
 </div>

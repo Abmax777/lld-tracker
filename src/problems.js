@@ -84,6 +84,7 @@ function toAttempt(a) {
     filesTouched: a.files_touched ?? null,
     mins: a.mins ?? null,
     roughNotes: a.rough_notes || [],
+    roughCode: a.rough_code || [],
     roughSketch: a.rough_sketch || [],
     startedOn: a.started_on || null,
   };
@@ -201,6 +202,7 @@ const ATTEMPT_FIELDS = {
   filesTouched: ["files_touched", (v) => optInt(v, "filesTouched", 1000)],
   mins: ["mins", (v) => optInt(v, "mins", 100000)],
   roughNotes: ["rough_notes", (v) => JSON.stringify(notes(v))],
+  roughCode: ["rough_code", (v) => JSON.stringify(codeBoxes(v))],
   roughSketch: ["rough_sketch", (v) => JSON.stringify(sketch(v))],
 };
 
@@ -208,6 +210,24 @@ const ATTEMPT_FIELDS = {
 const INK = new Set(["ink", "blue", "red", "green"]);
 const PAGE_W = 1200, PAGE_H = 20000;
 const clampNum = (n, lo, hi) => Math.round(Math.min(Math.max(n, lo), hi));
+
+// Code boxes on the sheet: id, position, size, text.
+function codeBoxes(v) {
+  if (!Array.isArray(v) || v.length > 100) throw new HttpError(400, "roughCode must be a list of at most 100 boxes");
+  let total = 0;
+  const ids = new Set();
+  return v.map((b) => {
+    if (!b || typeof b !== "object" || typeof b.id !== "string" || !/^[A-Za-z0-9_-]{1,24}$/.test(b.id) || ids.has(b.id)) {
+      throw new HttpError(400, "each code box needs a unique id");
+    }
+    ids.add(b.id);
+    if (![b.x, b.y, b.w, b.h].every(Number.isFinite)) throw new HttpError(400, "code box position and size must be numbers");
+    const text = optText(b.text ?? "", "code box text", 50000);
+    total += text.length;
+    if (total > 300000) throw new HttpError(400, "the rough sheet has too much code");
+    return { id: b.id, x: clampNum(b.x, 0, PAGE_W - 60), y: clampNum(b.y, 0, PAGE_H), w: clampNum(b.w, 160, PAGE_W), h: clampNum(b.h, 80, PAGE_H), text };
+  });
+}
 
 // Text placed on the sheet: id, position, width, text.
 function notes(v) {

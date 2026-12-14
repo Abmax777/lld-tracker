@@ -128,6 +128,14 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    id: 7,
+    name: "code boxes on the rough sheet",
+    async up(db) {
+      // [{ "id": "k3f9", "x": 40, "y": 300, "w": 480, "h": 220, "text": "..." }] in sheet pixels
+      await db.query(`ALTER TABLE attempts ADD COLUMN rough_code JSONB NOT NULL DEFAULT '[]'`);
+    },
+  },
 ];
 
 async function migrate(db, log = () => {}) {

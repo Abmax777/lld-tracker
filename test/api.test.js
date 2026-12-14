@@ -197,6 +197,20 @@ test("rough sheet: notes and strokes save, clamp to the sheet, and stay hidden d
   await A(id).send({ roughNotes: [] }).expect(409);
   r = await A(id, 2).send({ roughNotes: [{ id: "r", x: 0, y: 0, w: 300, text: "redo scratch" }] }).expect(200);
   assert.equal(r.body.attempts.redo.roughNotes[0].text, "redo scratch");
+  assert.deepEqual(r.body.attempts.redo.roughCode, []);
+});
+
+test("rough sheet code boxes save, clamp, validate, and stay hidden during a redo", async () => {
+  const id = "kv-store";
+  let r = await A(id).send({ roughCode: [{ id: "c1", x: 40, y: 300.6, w: 9999, h: 10, text: "put(k, v) {\n  CODE-FIRST\n}" }] }).expect(200);
+  assert.deepEqual(r.body.attempts.first.roughCode, [{ id: "c1", x: 40, y: 301, w: 1200, h: 80, text: "put(k, v) {\n  CODE-FIRST\n}" }]);
+  await A(id).send({ roughCode: [{ id: "c1", x: 0, y: 0, w: 200, h: 100 }, { id: "c1", x: 0, y: 0, w: 200, h: 100 }] }).expect(400);
+  await A(id).send({ roughCode: [{ id: "c2", x: 0, y: 0, w: "wide", h: 100 }] }).expect(400);
+  await A(id).send({ roughCode: "nope" }).expect(400);
+  await PR(id).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
+  r = await auth(request(app).post(`/api/problems/${id}/redo`)).expect(200);
+  assert.ok(!JSON.stringify(r.body).includes("CODE-FIRST"));
+  assert.deepEqual(r.body.attempts.redo.roughCode, []);
 });
 
 test("migration 5 turns old rough text into a note and rescales old strokes", async () => {

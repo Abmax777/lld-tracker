@@ -8,7 +8,7 @@ What you can do in it:
 - Open the twist once step 3 is ticked (the server holds it back until then)
 - Read a detailed problem statement for each problem: the interviewer's opening line, the scenario, answers to clarifying questions, and what's out of scope (the short reference requirements stay collapsed until you've written your own)
 - Work through a worksheet with one section per step: functional and non-functional requirements, nouns and verbs, class design (notes plus a Mermaid diagram drawn as you type), implementation in a Java editor with several files, what the twist changed, and a review note with a timer
-- Think out loud on a full-screen rough sheet per attempt: click anywhere to type, draw with pen and eraser on the same page, drag notes around; "Add to" moves selected text into the worksheet. The problem statement floats beside the sheet (Statement / Hide, or S). Keys: T type, P pen, E eraser, Ctrl/Cmd+Z undo drawing, Esc close
+- Think out loud on a full-screen rough sheet per attempt, with tools: Pointer (select, drag to move, Delete to remove, double-click to edit), Text (click anywhere and type), Code (drag a box; editor with line numbers, auto-closing and matching brackets, auto-indent after `{` or `:`, Tab indenting), Pen and Eraser. Zoom from 50% to 200%, save or copy the sheet as a PNG, keep the problem statement in a side panel. Keys: V, T, C, P, E, S, Ctrl/Cmd+Z, Ctrl/Cmd +/-/0, Delete, Esc
 - Redo a week later on a fresh blank worksheet; the first attempt stays hidden (enforced by the server) until you finish, then the two show side by side
 - Add your own problems from interviews or other sites
 - Download a full JSON backup
@@ -91,7 +91,7 @@ All routes except login need the session cookie.
 | GET | `/api/problems` | all problems with progress |
 | GET | `/api/problems/:id` | one problem with its worksheets (`attempts.first`, `attempts.redo`) |
 | PATCH | `/api/problems/:id/progress` | `steps` (5 values, 0 or 1) and/or `redone` (true/false) |
-| PATCH | `/api/problems/:id/attempts/:n` | worksheet `n` (1 first, 2 redo): any of `functional`, `nonfunctional`, `nouns`, `verbs`, `design`, `diagram`, `code` (`[{name, code}]`), `twistNotes`, `review`, `filesTouched`, `mins`, `addMins`, `roughNotes` (`[{id, x, y, w, text}]`), `roughSketch` (`[{c, w, p}]`) |
+| PATCH | `/api/problems/:id/attempts/:n` | worksheet `n` (1 first, 2 redo): any of `functional`, `nonfunctional`, `nouns`, `verbs`, `design`, `diagram`, `code` (`[{name, code}]`), `twistNotes`, `review`, `filesTouched`, `mins`, `addMins`, `roughNotes` (`[{id, x, y, w, text}]`), `roughCode` (`[{id, x, y, w, h, text}]`), `roughSketch` (`[{c, w, p}]`) |
 | POST | `/api/problems/:id/redo` | start the redo (after the review step) |
 | POST | `/api/problems` | add your own: `title`, `statement` and/or `requirements[]`, `twist`, `hint` |
 | DELETE | `/api/problems/:id` | delete one of your own problems |
