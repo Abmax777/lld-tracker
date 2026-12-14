@@ -79,6 +79,15 @@ const MIGRATIONS = [
         WHERE notes <> '' OR diagram IS NOT NULL OR files IS NOT NULL OR mins IS NOT NULL`);
     },
   },
+  {
+    id: 4,
+    name: "rough page per attempt: free text and sketch strokes",
+    async up(db) {
+      await db.query(`ALTER TABLE attempts ADD COLUMN rough_text TEXT NOT NULL DEFAULT ''`);
+      // [{ "c": "ink", "w": 3, "p": [x1, y1, x2, y2, ...] }] in page units (1000 wide)
+      await db.query(`ALTER TABLE attempts ADD COLUMN rough_sketch JSONB NOT NULL DEFAULT '[]'`);
+    },
+  },
 ];
 
 async function migrate(db, log = () => {}) {

@@ -152,6 +152,25 @@ test("redo: blank sheet, first attempt hidden and locked until finished, then bo
   assert.equal(r.body.attempts.redo.nouns, "User, Expense, Strategy");
 });
 
+test("rough page: text and sketch save, clamp to the page, and stay hidden during a redo", async () => {
+  const id = "rate-limiter";
+  let r = await A(id).send({ roughText: "token bucket? ROUGH-FIRST", roughSketch: [{ c: "ink", w: 3, p: [10.4, 20.6, 1200, -5] }] }).expect(200);
+  assert.equal(r.body.attempts.first.roughText, "token bucket? ROUGH-FIRST");
+  assert.deepEqual(r.body.attempts.first.roughSketch, [{ c: "ink", w: 3, p: [10, 21, 1000, 0] }]);
+  await A(id).send({ roughSketch: [{ c: "purple", w: 3, p: [1, 2] }] }).expect(400);
+  await A(id).send({ roughSketch: [{ c: "ink", w: 3, p: [1] }] }).expect(400);
+  await A(id).send({ roughSketch: [{ c: "ink", w: 99, p: [1, 2] }] }).expect(400);
+  await A(id).send({ roughSketch: "x" }).expect(400);
+  await PR(id).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
+  r = await auth(request(app).post(`/api/problems/${id}/redo`)).expect(200);
+  assert.ok(!JSON.stringify(r.body).includes("ROUGH-FIRST"));
+  assert.equal(r.body.attempts.redo.roughText, "");
+  assert.deepEqual(r.body.attempts.redo.roughSketch, []);
+  await A(id).send({ roughText: "peek" }).expect(409);
+  r = await A(id, 2).send({ roughText: "redo scratch" }).expect(200);
+  assert.equal(r.body.attempts.redo.roughText, "redo scratch");
+});
+
 test("bad input is rejected with a clear message", async () => {
   const r = await PR("logger").send({ steps: [1, 2, 0] }).expect(400);
   assert.match(r.body.error, /steps/);

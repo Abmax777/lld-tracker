@@ -155,7 +155,8 @@ function open(id) {
 }
 
 // ---------- one problem ----------
-function renderSheet() {
+function renderSheet() { renderSheetInner(); renderRough(); }
+function renderSheetInner() {
   const sh = $("sheet");
   sh.textContent = "";
   if (cur === NEW) return renderNewForm(sh);
@@ -228,10 +229,7 @@ function renderSheet() {
     sh.appendChild(sec);
   }
 
-  // Which worksheet to show.
-  let view = "first";
-  if (s.redoInProgress) view = "redo";
-  else if (s.redoneOn && d.attempts.redo) view = viewOf[d.id] || "redo";
+  const view = currentView(d);
 
   if (s.doneOn) sh.appendChild(redoCard(d, view));
 
@@ -283,6 +281,14 @@ function redoCard(d, view) {
   }
   sec.appendChild(row);
   return sec;
+}
+
+// Which worksheet the page shows: the redo while it's in progress, your choice after.
+function currentView(d) {
+  const s = d.progress;
+  if (s.redoInProgress) return "redo";
+  if (s.redoneOn && d.attempts.redo) return viewOf[d.id] || "redo";
+  return "first";
 }
 
 // ---------- the worksheet: one section per step of the loop ----------
@@ -619,11 +625,223 @@ function editing() {
   return a && $("sheet").contains(a) && (a.tagName === "TEXTAREA" || (a.tagName === "INPUT" && a.type !== "checkbox"));
 }
 
+
+// ---------- rough page: free text + sketch, one per attempt ----------
+// It follows whichever worksheet is on screen (side by side counts as the redo).
+const R = { key: null, id: null, n: 1, tool: "pen", color: "ink", width: 3, strokes: [], undo: [], live: null, erased: null };
+const roughEl = $("rough"), roughText = $("roughText"), canvas = $("roughCanvas"), ctx = canvas.getContext("2d");
+const PAGE_W = 1000, PAGE_H = 1400;
+const TARGETS = [["nouns", "Nouns"], ["verbs", "Verbs"], ["design", "Class design notes"], ["twistNotes", "Twist: what changed"], ["review", "Review note"]];
+const DOM_ID = { nouns: "nouns", verbs: "verbs", design: "design", twistNotes: "twist", review: "review" };
+
+function roughAttempt() {
+  const d = details[R.id];
+  return d && d.attempts[slot(R.n)];
+}
+function isRoughOpen() { return !roughEl.hidden; }
+function setRoughOpen(open) {
+  roughEl.hidden = !open;
+  document.body.classList.toggle("rough-open", open);
+  $("roughToggle").hidden = open;
+  $("roughToggle").setAttribute("aria-expanded", String(open));
+  try { localStorage.setItem("lld-rough", open ? "1" : "0"); } catch {}
+  if (open) { R.key = null; renderRough(); sizeCanvas(); }
+  // The worksheet's editors changed width; let them re-measure.
+  document.querySelectorAll("#sheet .CodeMirror").forEach((e) => e.CodeMirror && e.CodeMirror.refresh());
+}
+
+function renderRough() {
+  if (!isRoughOpen()) return;
+  const d = cur && cur !== NEW ? details[cur] : null;
+  const n = d ? (currentView(d) === "first" ? 1 : 2) : 1;
+  const key = d ? `${d.id}:${n}` : null;
+  if (key === R.key) return; // same page: never reset what's being typed or drawn
+  R.key = key; R.id = d?.id ?? null; R.n = n; R.undo = []; R.live = null;
+  const a = d && d.attempts[slot(n)];
+  const usable = Boolean(a && !a.hidden);
+  $("roughTitle").textContent = d ? `Rough page: ${d.title}${n === 2 ? " (redo)" : ""}` : "Rough page";
+  roughText.disabled = !usable;
+  roughText.value = usable ? a.roughText || "" : "";
+  if (!d) roughText.placeholder = "Open a problem to use its rough page.";
+  R.strokes = usable ? (a.roughSketch || []).map((st) => ({ ...st, p: [...st.p] })) : [];
+  const sel = $("roughTarget");
+  sel.textContent = "";
+  const twistOpen = d && (n === 2 || !d.twistLocked);
+  for (const [k, label] of TARGETS) if (k !== "twistNotes" || twistOpen) sel.appendChild(el("option", { value: k }, label));
+  $("roughMsg").textContent = "";
+  redraw();
+}
+
+roughText.addEventListener("input", () => {
+  if (!R.id) return;
+  changeAttempt(R.id, R.n, { roughText: roughText.value }, 800);
+});
+
+$("roughSend").addEventListener("click", () => {
+  const a = roughAttempt();
+  const msg = $("roughMsg");
+  if (!a || a.hidden) return;
+  const picked = roughText.value.slice(roughText.selectionStart, roughText.selectionEnd).trim();
+  if (!picked) { msg.textContent = "Select some text in the scratch box first"; return; }
+  const field = $("roughTarget").value;
+  const before = (a[field] || "").replace(/\s+$/, "");
+  const next = before ? `${before}\n${picked}` : picked;
+  changeAttempt(R.id, R.n, { [field]: next }, 300);
+  const box = $(`f-${DOM_ID[field]}-${R.n}`);
+  if (box) box.value = next; // the worksheet box is on screen: show it right away
+  roughText.setSelectionRange(roughText.selectionEnd, roughText.selectionEnd); // one click, one add
+  msg.textContent = `Added to ${$("roughTarget").selectedOptions[0].textContent}`;
+  setTimeout(() => { if (msg.textContent.startsWith("Added")) msg.textContent = ""; }, 2500);
+});
+
+// --- sketch pad ---
+// Strokes are stored in page units (1000 x 1400) so they survive any screen size.
+let scale = 1;
+function sizeCanvas() {
+  const w = canvas.clientWidth;
+  if (!w) return;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(w * (PAGE_H / PAGE_W) * dpr);
+  scale = canvas.width / PAGE_W;
+  redraw();
+}
+const inkCache = {};
+function ink(c) {
+  // Read the colour from its swatch so it follows light and dark mode.
+  if (!inkCache[c]) inkCache[c] = getComputedStyle(document.querySelector(`.swatch[data-c="${c}"]`)).backgroundColor;
+  return inkCache[c];
+}
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { for (const k in inkCache) delete inkCache[k]; redraw(); });
+
+function drawStroke(st) {
+  const p = st.p;
+  ctx.strokeStyle = ctx.fillStyle = ink(st.c);
+  ctx.lineWidth = st.w * scale;
+  ctx.lineCap = ctx.lineJoin = "round";
+  if (p.length === 2) { ctx.beginPath(); ctx.arc(p[0] * scale, p[1] * scale, (st.w * scale) / 2, 0, Math.PI * 2); ctx.fill(); return; }
+  ctx.beginPath();
+  ctx.moveTo(p[0] * scale, p[1] * scale);
+  // Smooth the line by curving through the midpoints between samples.
+  for (let i = 2; i < p.length - 2; i += 2) {
+    const mx = ((p[i] + p[i + 2]) / 2) * scale, my = ((p[i + 1] + p[i + 3]) / 2) * scale;
+    ctx.quadraticCurveTo(p[i] * scale, p[i + 1] * scale, mx, my);
+  }
+  ctx.lineTo(p[p.length - 2] * scale, p[p.length - 1] * scale);
+  ctx.stroke();
+}
+function redraw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  R.strokes.forEach(drawStroke);
+}
+new ResizeObserver(sizeCanvas).observe(canvas);
+
+function toPage(e) {
+  const r = canvas.getBoundingClientRect();
+  return [((e.clientX - r.left) / r.width) * PAGE_W, ((e.clientY - r.top) / r.width) * PAGE_W];
+}
+function distToSegment(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+  const t = len ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len)) : 0;
+  return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+}
+function eraseAt(x, y) {
+  let hit = false;
+  for (let i = R.strokes.length - 1; i >= 0; i--) {
+    const st = R.strokes[i], p = st.p, reach = 10 + st.w / 2;
+    let near = p.length === 2 ? Math.hypot(x - p[0], y - p[1]) <= reach : false;
+    for (let j = 0; !near && j < p.length - 2; j += 2) near = distToSegment(x, y, p[j], p[j + 1], p[j + 2], p[j + 3]) <= reach;
+    if (near) { R.erased.push({ i, st }); R.strokes.splice(i, 1); hit = true; }
+  }
+  if (hit) redraw();
+}
+function sketchUsable() { const a = roughAttempt(); return Boolean(a && !a.hidden); }
+function saveSketch() {
+  if (!R.id) return;
+  changeAttempt(R.id, R.n, { roughSketch: R.strokes.map((st) => ({ c: st.c, w: st.w, p: st.p.map(Math.round) })) }, 1000);
+}
+
+canvas.addEventListener("pointerdown", (e) => {
+  if (!sketchUsable() || e.button > 0) return;
+  canvas.setPointerCapture(e.pointerId);
+  const [x, y] = toPage(e);
+  if (R.tool === "eraser") { R.erased = []; eraseAt(x, y); return; }
+  R.live = { c: R.color, w: R.width, p: [x, y] };
+  R.strokes.push(R.live);
+  drawStroke(R.live);
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (!canvas.hasPointerCapture(e.pointerId)) return;
+  const [x, y] = toPage(e);
+  if (R.tool === "eraser") { if (R.erased) eraseAt(x, y); return; }
+  const st = R.live;
+  if (!st) return;
+  const p = st.p, lx = p[p.length - 2], ly = p[p.length - 1];
+  if (Math.hypot(x - lx, y - ly) < 1.5 || p.length >= 10000) return;
+  p.push(x, y);
+  // Draw just the new piece while the pen is down; the smoothed version comes on release.
+  ctx.strokeStyle = ink(st.c); ctx.lineWidth = st.w * scale; ctx.lineCap = "round";
+  ctx.beginPath(); ctx.moveTo(lx * scale, ly * scale); ctx.lineTo(x * scale, y * scale); ctx.stroke();
+});
+function endStroke() {
+  if (R.tool === "eraser") {
+    if (R.erased && R.erased.length) { R.undo.push({ t: "erase", items: R.erased }); saveSketch(); }
+    R.erased = null;
+    return;
+  }
+  if (!R.live) return;
+  R.undo.push({ t: "add", st: R.live });
+  R.live = null;
+  redraw();
+  saveSketch();
+}
+canvas.addEventListener("pointerup", endStroke);
+canvas.addEventListener("pointercancel", endStroke);
+
+function setTool(t) {
+  R.tool = t;
+  $("toolPen").setAttribute("aria-pressed", String(t === "pen"));
+  $("toolEraser").setAttribute("aria-pressed", String(t === "eraser"));
+  canvas.classList.toggle("erase", t === "eraser");
+}
+$("toolPen").addEventListener("click", () => setTool("pen"));
+$("toolEraser").addEventListener("click", () => setTool("eraser"));
+document.querySelectorAll(".swatch").forEach((b) => b.addEventListener("click", () => {
+  R.color = b.dataset.c;
+  document.querySelectorAll(".swatch").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  setTool("pen");
+}));
+$("toolWidth").addEventListener("click", () => {
+  R.width = R.width === 3 ? 8 : 3;
+  $("toolWidth").setAttribute("aria-pressed", String(R.width === 8));
+});
+$("sketchUndo").addEventListener("click", () => {
+  const op = R.undo.pop();
+  if (!op) return;
+  if (op.t === "add") { const i = R.strokes.lastIndexOf(op.st); if (i >= 0) R.strokes.splice(i, 1); }
+  if (op.t === "erase") op.items.slice().sort((a, b) => a.i - b.i).forEach(({ i, st }) => R.strokes.splice(i, 0, st));
+  if (op.t === "clear") R.strokes = op.prev;
+  redraw(); saveSketch();
+});
+let clearArmed = false, clearT;
+$("sketchClear").addEventListener("click", () => {
+  const b = $("sketchClear");
+  if (!R.strokes.length) return;
+  if (!clearArmed) { clearArmed = true; b.textContent = "Clear sketch?"; clearT = setTimeout(() => { clearArmed = false; b.textContent = "Clear"; }, 3000); return; }
+  clearTimeout(clearT); clearArmed = false; b.textContent = "Clear";
+  R.undo.push({ t: "clear", prev: R.strokes });
+  R.strokes = [];
+  redraw(); saveSketch();
+});
+$("roughToggle").addEventListener("click", () => setRoughOpen(true));
+$("roughClose").addEventListener("click", () => setRoughOpen(false));
+
 // ---------- start ----------
 $("addBtn").addEventListener("click", () => open(NEW));
 $("logout").addEventListener("click", async () => { await api("POST", "/api/logout").catch(() => {}); location.href = "/login"; });
 if (window.mermaid) mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "neutral" });
 try { cur = localStorage.getItem("lld-cur"); } catch {}
+try { if (localStorage.getItem("lld-rough") === "1") setRoughOpen(true); } catch {}
 reload()
   .then(() => setSync("All changes saved"))
   .catch(() => setSync("Can't reach the server. If it was asleep, refresh in a few seconds."));

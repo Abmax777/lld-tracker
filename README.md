@@ -7,6 +7,7 @@ What you can do in it:
 - Tick off the loop: nouns and verbs, class sketch, first version, twist, review
 - Open the twist once step 3 is ticked (the server holds it back until then)
 - Work through a worksheet with one section per step: nouns and verbs, class design (notes plus a Mermaid diagram drawn as you type), implementation in a Java editor with several files, what the twist changed, and a review note with a timer
+- Think out loud on a rough page per attempt: free text plus a sketch pad (pen, eraser, colours, undo), with "Add selection to" to move useful lines into the worksheet
 - Redo a week later on a fresh blank worksheet; the first attempt stays hidden (enforced by the server) until you finish, then the two show side by side
 - Add your own problems from interviews or other sites
 - Download a full JSON backup
@@ -89,7 +90,7 @@ All routes except login need the session cookie.
 | GET | `/api/problems` | all problems with progress |
 | GET | `/api/problems/:id` | one problem with its worksheets (`attempts.first`, `attempts.redo`) |
 | PATCH | `/api/problems/:id/progress` | `steps` (5 values, 0 or 1) and/or `redone` (true/false) |
-| PATCH | `/api/problems/:id/attempts/:n` | worksheet `n` (1 first, 2 redo): any of `nouns`, `verbs`, `design`, `diagram`, `code` (`[{name, code}]`), `twistNotes`, `review`, `filesTouched`, `mins`, `addMins` |
+| PATCH | `/api/problems/:id/attempts/:n` | worksheet `n` (1 first, 2 redo): any of `nouns`, `verbs`, `design`, `diagram`, `code` (`[{name, code}]`), `twistNotes`, `review`, `filesTouched`, `mins`, `addMins`, `roughText`, `roughSketch` (`[{c, w, p}]`) |
 | POST | `/api/problems/:id/redo` | start the redo (after the review step) |
 | POST | `/api/problems` | add your own: `title`, `requirements[]`, `twist`, `hint` |
 | DELETE | `/api/problems/:id` | delete one of your own problems |

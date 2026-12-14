@@ -80,6 +80,8 @@ function toAttempt(a) {
     review: a.review,
     filesTouched: a.files_touched ?? null,
     mins: a.mins ?? null,
+    roughText: a.rough_text ?? "",
+    roughSketch: a.rough_sketch || [],
     startedOn: a.started_on || null,
   };
 }
@@ -193,7 +195,29 @@ const ATTEMPT_FIELDS = {
   review: ["review", (v) => optText(v, "review", 20000)],
   filesTouched: ["files_touched", (v) => optInt(v, "filesTouched", 1000)],
   mins: ["mins", (v) => optInt(v, "mins", 100000)],
+  roughText: ["rough_text", (v) => optText(v, "roughText", 100000)],
+  roughSketch: ["rough_sketch", (v) => JSON.stringify(sketch(v))],
 };
+
+// Sketch strokes: colour key, line width, flat list of x,y points in page units.
+const INK = new Set(["ink", "blue", "red", "green"]);
+const PAGE_W = 1000, PAGE_H = 1400;
+function sketch(v) {
+  if (!Array.isArray(v) || v.length > 3000) throw new HttpError(400, "roughSketch must be a list of at most 3000 strokes");
+  let points = 0;
+  return v.map((s) => {
+    if (!s || typeof s !== "object" || !INK.has(s.c) || !Number.isFinite(s.w) || s.w < 1 || s.w > 30 || !Array.isArray(s.p) || s.p.length % 2) {
+      throw new HttpError(400, "each stroke needs a colour (ink, blue, red, green), a width 1-30 and x,y points");
+    }
+    points += s.p.length / 2;
+    if (points > 150000) throw new HttpError(400, "the sketch has too many points; clear some of it");
+    const p = s.p.map((n, i) => {
+      if (!Number.isFinite(n)) throw new HttpError(400, "sketch points must be numbers");
+      return Math.round(Math.min(Math.max(n, 0), i % 2 ? PAGE_H : PAGE_W));
+    });
+    return { c: s.c, w: Math.round(s.w), p };
+  });
+}
 
 // Saves part of a worksheet. Attempt 1 exists implicitly; attempt 2 only after Start redo.
 async function updateAttempt(db, id, nRaw, body, tz) {
