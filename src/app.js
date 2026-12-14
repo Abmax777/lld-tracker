@@ -9,6 +9,7 @@ const P = require("./problems");
 const PUBLIC = path.join(__dirname, "..", "public");
 const VIEWS = path.join(__dirname, "views");
 const MERMAID = path.join(path.dirname(require.resolve("mermaid/package.json")), "dist", "mermaid.min.js");
+const CODEMIRROR = path.dirname(require.resolve("codemirror/package.json"));
 
 function createApp({ db, password, secret, tz = "Asia/Kolkata", secureCookies = false }) {
   const app = express();
@@ -26,7 +27,7 @@ function createApp({ db, password, secret, tz = "Asia/Kolkata", secureCookies = 
     );
     next();
   });
-  app.use(express.json({ limit: "200kb" }));
+  app.use(express.json({ limit: "2mb" })); // a worksheet's code can be a few hundred KB
 
   app.get("/healthz", async (req, res) => {
     try {
@@ -40,6 +41,10 @@ function createApp({ db, password, secret, tz = "Asia/Kolkata", secureCookies = 
   // Public: login page, its assets, and the diagram library.
   app.get("/login", (req, res) => res.sendFile(path.join(PUBLIC, "login.html")));
   app.get("/vendor/mermaid.min.js", (req, res) => res.sendFile(MERMAID, { maxAge: "7d" }));
+  // Code editor (CodeMirror 5): only the parts the page uses.
+  for (const sub of ["lib", "mode/clike", "addon/edit"]) {
+    app.use(`/vendor/cm/${sub}`, express.static(path.join(CODEMIRROR, sub), { index: false, maxAge: "7d" }));
+  }
   app.use(express.static(PUBLIC, { index: false }));
   authRoutes(app, { password, secret, secureCookies });
 
@@ -53,6 +58,8 @@ function createApp({ db, password, secret, tz = "Asia/Kolkata", secureCookies = 
   api.get("/problems", wrap(async (req, res) => res.json(await P.list(db, tz))));
   api.get("/problems/:id", wrap(async (req, res) => res.json(await P.get(db, req.params.id, tz))));
   api.patch("/problems/:id/progress", wrap(async (req, res) => res.json(await P.updateProgress(db, req.params.id, req.body, tz))));
+  api.patch("/problems/:id/attempts/:n", wrap(async (req, res) => res.json(await P.updateAttempt(db, req.params.id, req.params.n, req.body, tz))));
+  api.post("/problems/:id/redo", wrap(async (req, res) => res.json(await P.startRedo(db, req.params.id, tz))));
   api.post("/problems", wrap(async (req, res) => res.status(201).json(await P.createCustom(db, req.body, tz))));
   api.delete("/problems/:id", wrap(async (req, res) => {
     await P.deleteCustom(db, req.params.id);

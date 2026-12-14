@@ -6,6 +6,7 @@
 <title>LLD practice tracker</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/vendor/cm/lib/codemirror.css">
 <style>
 .band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
 .top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end;border-bottom:1px solid var(--line)}
@@ -64,6 +65,53 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;f
 .form{display:grid;gap:16px}
 .actions{display:flex;gap:10px;flex-wrap:wrap}
 .empty{color:var(--mut)}
+button.small{min-height:36px;padding:0 12px;font-size:14px}
+
+/* worksheet */
+.ws{margin-top:32px;border-top:2px solid var(--ink);padding-top:8px}
+.wshead{font-size:20px;margin-top:12px}
+.step>h3{display:flex;align-items:center;gap:10px}
+.step .num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:13px;flex:none}
+.step>.hint{margin:0 0 10px}
+.redocard{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.redocard.live{border:2px solid var(--y)}
+.redocard h3{margin-bottom:6px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:36px;font-size:14px;background:transparent}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+
+/* code editor */
+.tabs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.tabs .sp{flex:1}
+.tab{min-height:36px;padding:0 12px;font:14px/1 ui-monospace,Menlo,Consolas,monospace;background:transparent}
+.tab[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.fname{border:1px solid var(--line);border-radius:8px;padding:6px 10px;font:16px ui-monospace,Menlo,Consolas,monospace;background:var(--bg);width:min(260px,100%)}
+.editor .CodeMirror{height:auto;min-height:340px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);font:14px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.editor .CodeMirror-scroll{min-height:340px}
+.editor .CodeMirror-gutters{background:var(--soft);border-right:1px solid var(--line)}
+.editor .CodeMirror-linenumber{color:var(--mut)}
+.editor .CodeMirror-cursor{border-left:2px solid var(--ink)}
+.editor .CodeMirror-selected,.editor .CodeMirror-focused .CodeMirror-selected{background:light-dark(#d7e3ff,#2b3a55)}
+.editor .cm-keyword{color:light-dark(#7a3eb1,#c792ea)}
+.editor .cm-string{color:light-dark(#2f7d32,#a5d6a7)}
+.editor .cm-comment{color:var(--mut);font-style:italic}
+.editor .cm-number,.editor .cm-atom{color:light-dark(#b3541e,#f78c6c)}
+.editor .cm-type,.editor .cm-variable-3,.editor .cm-def{color:light-dark(#1d5fb3,#82aaff)}
+.editor .cm-meta{color:light-dark(#8a6d00,#ffcb6b)}
+.editor .cm-variable,.editor .cm-property,.editor .cm-operator{color:var(--ink)}
+.editor .CodeMirror-matchingbracket{color:var(--ok)!important;font-weight:700}
+.editor textarea.code{width:100%;min-height:340px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--soft)}
+
+/* side by side */
+.cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
+.cmpcol h3{font-size:18px;margin-bottom:4px}
+.cmplab{font-size:13px;font-weight:600;color:var(--mut);margin-top:14px}
+.cmptext,.cmpcode{white-space:pre-wrap;word-break:break-word;margin:4px 0 0;padding:10px;border-radius:8px;background:var(--soft);font:14px/1.5 ui-monospace,Menlo,Consolas,monospace}
+.cmpcode{white-space:pre;overflow-x:auto}
+.cmptext.empty{color:var(--mut)}
+.fnm{font:600 13px ui-monospace,Menlo,Consolas,monospace;margin-top:8px}
+@media(max-width:900px){.cmp{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -91,6 +139,10 @@ details summary{cursor:pointer;min-height:40px;display:flex;align-items:center;f
   <section class="sheet" id="sheet" aria-live="polite"><p class="empty">Loading problems…</p></section>
 </main>
 <script src="/vendor/mermaid.min.js"></script>
+<script src="/vendor/cm/lib/codemirror.js"></script>
+<script src="/vendor/cm/mode/clike/clike.js"></script>
+<script src="/vendor/cm/addon/edit/matchbrackets.js"></script>
+<script src="/vendor/cm/addon/edit/closebrackets.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

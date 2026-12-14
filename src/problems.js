@@ -1,5 +1,10 @@
-// Business rules for problems and progress. Routes stay thin; everything that
-// decides what is allowed or what a date means lives here.
+// Business rules for problems, progress and worksheets. Routes stay thin;
+// everything that decides what is allowed or what a date means lives here.
+//
+// Shape of the data:
+//   problems  - the 20 built-ins plus your own
+//   progress  - one row per problem: the 5 loop checkboxes, done date, redo date
+//   attempts  - one worksheet per try: n = 1 is the first attempt, n = 2 the redo
 
 const crypto = require("crypto");
 
@@ -27,7 +32,12 @@ function addDays(ymd, n) {
   return t.toISOString().slice(0, 10);
 }
 
-function toView(row, tz) {
+// The redo is "in progress" from Start redo until Finish redo. While it is,
+// the first attempt is withheld so it can't be peeked at.
+const redoInProgress = (row) => Boolean(row.done_on && row.redo_started_on && !row.redone_on);
+
+// What the problem list needs: no worksheet content.
+function toSummary(row, tz) {
   const steps = row.steps ? row.steps.map((x) => (x ? 1 : 0)) : [0, 0, 0, 0, 0];
   const unlocked = steps[V1] === 1;
   const doneOn = row.done_on || null;
@@ -47,31 +57,58 @@ function toView(row, tz) {
     custom: row.custom,
     progress: {
       steps,
-      files: row.files ?? null,
-      mins: row.mins ?? null,
-      notes: row.notes ?? "",
-      diagram: row.diagram ?? null,
       doneOn,
-      redoneOn: row.redone_on || null,
       redoDue,
       isDue: Boolean(redoDue && !row.redone_on && redoDue <= today(tz)),
+      redoStartedOn: (doneOn && row.redo_started_on) || null,
+      redoInProgress: redoInProgress(row),
+      redoneOn: row.redone_on || null,
     },
   };
 }
 
+function toAttempt(a) {
+  if (!a) return null;
+  return {
+    n: a.n,
+    nouns: a.nouns,
+    verbs: a.verbs,
+    design: a.design,
+    diagram: a.diagram,
+    code: a.code || [],
+    twistNotes: a.twist_notes,
+    review: a.review,
+    filesTouched: a.files_touched ?? null,
+    mins: a.mins ?? null,
+    startedOn: a.started_on || null,
+  };
+}
+
 const SELECT = `
-  SELECT p.*, g.steps, g.files, g.mins, g.notes, g.diagram, g.done_on, g.redone_on
-  FROM problems p LEFT JOIN progress g ON g.problem_id = p.id`;
+  SELECT p.*, g.steps, g.done_on, g.redone_on, r.started_on AS redo_started_on
+  FROM problems p
+  LEFT JOIN progress g ON g.problem_id = p.id
+  LEFT JOIN attempts r ON r.problem_id = p.id AND r.n = 2`;
 
 async function list(db, tz) {
   const { rows } = await db.query(`${SELECT} ORDER BY p.sort_order, p.created_at`);
-  return rows.map((r) => toView(r, tz));
+  return rows.map((r) => toSummary(r, tz));
 }
 
+// One problem with its worksheets.
 async function get(db, id, tz) {
   const { rows } = await db.query(`${SELECT} WHERE p.id = $1`, [id]);
   if (!rows.length) throw new HttpError(404, "No such problem");
-  return toView(rows[0], tz);
+  const row = rows[0];
+  const view = toSummary(row, tz);
+  const att = (await db.query("SELECT * FROM attempts WHERE problem_id = $1", [id])).rows;
+  const first = att.find((a) => a.n === 1);
+  const redo = att.find((a) => a.n === 2);
+  view.attempts = {
+    first: redoInProgress(row) ? { hidden: true } : toAttempt(first) || toAttempt({ n: 1, nouns: "", verbs: "", design: "", diagram: null, code: [], twist_notes: "", review: "" }),
+    redo: row.done_on ? toAttempt(redo) : null,
+  };
+  return view;
 }
 
 // --- validation helpers ---
@@ -86,12 +123,24 @@ function optText(v, name, max, { nullable = false } = {}) {
   if (v.length > max) throw new HttpError(400, `${name} is too long (max ${max} characters)`);
   return v;
 }
+const FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,79}$/;
+function codeFiles(v) {
+  if (!Array.isArray(v) || v.length > 40) throw new HttpError(400, "code must be a list of at most 40 files");
+  const seen = new Set();
+  return v.map((f) => {
+    if (!f || typeof f !== "object") throw new HttpError(400, "each file needs a name and code");
+    const name = typeof f.name === "string" ? f.name.trim() : "";
+    if (!FILE_NAME.test(name)) throw new HttpError(400, `"${String(f.name).slice(0, 40)}" isn't a valid file name (letters, digits, _ . - only)`);
+    if (seen.has(name.toLowerCase())) throw new HttpError(400, `two files are named ${name}`);
+    seen.add(name.toLowerCase());
+    return { name, code: optText(f.code ?? "", `code in ${name}`, 200000) };
+  });
+}
 
-// PATCH semantics: only the fields present in `body` change, so a notes autosave
-// and a timer stop can't overwrite each other.
+// PATCH semantics: only the fields present in `body` change.
 async function updateProgress(db, id, body, tz) {
   if (!body || typeof body !== "object") throw new HttpError(400, "Expected a JSON object");
-  return db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     const found = await tx.query("SELECT id FROM problems WHERE id = $1", [id]);
     if (!found.rows.length) throw new HttpError(404, "No such problem");
     const cur = (await tx.query("SELECT * FROM progress WHERE problem_id = $1 FOR UPDATE", [id])).rows[0] || {};
@@ -99,12 +148,6 @@ async function updateProgress(db, id, body, tz) {
     let steps = cur.steps ? cur.steps.map((x) => (x ? 1 : 0)) : [0, 0, 0, 0, 0];
     let doneOn = cur.done_on || null;
     let redoneOn = cur.redone_on || null;
-    const next = {
-      files: cur.files ?? null,
-      mins: cur.mins ?? null,
-      notes: cur.notes ?? "",
-      diagram: cur.diagram ?? null,
-    };
 
     if ("steps" in body) {
       const s = body.steps;
@@ -114,14 +157,6 @@ async function updateProgress(db, id, body, tz) {
       steps = s.map((x) => (x ? 1 : 0));
       if (!steps[V1]) steps[TWIST] = 0; // no twist without a first version
     }
-    if ("files" in body) next.files = optInt(body.files, "files", 1000);
-    if ("mins" in body) next.mins = optInt(body.mins, "mins", 100000);
-    if ("addMins" in body) {
-      const add = optInt(body.addMins, "addMins", 24 * 60);
-      next.mins = (next.mins || 0) + (add || 0);
-    }
-    if ("notes" in body) next.notes = optText(body.notes, "notes", 20000);
-    if ("diagram" in body) next.diagram = optText(body.diagram, "diagram", 50000, { nullable: true });
 
     // Review ticked: the problem counts as done today, redo clock starts.
     if (steps[REVIEW] && !doneOn) doneOn = today(tz);
@@ -129,21 +164,85 @@ async function updateProgress(db, id, body, tz) {
 
     if ("redone" in body) {
       if (typeof body.redone !== "boolean") throw new HttpError(400, "redone must be true or false");
-      if (body.redone && !doneOn) throw new HttpError(409, "Finish the review step before marking a redo");
+      if (body.redone) {
+        if (!doneOn) throw new HttpError(409, "Finish the review step before the redo");
+        const started = await tx.query("SELECT 1 FROM attempts WHERE problem_id = $1 AND n = 2", [id]);
+        if (!started.rows.length) throw new HttpError(409, "Start the redo before finishing it");
+      }
       redoneOn = body.redone ? redoneOn || today(tz) : null;
     }
 
     await tx.query(
-      `INSERT INTO progress (problem_id, steps, files, mins, notes, diagram, done_on, redone_on, updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, now())
+      `INSERT INTO progress (problem_id, steps, done_on, redone_on, updated_at)
+       VALUES ($1,$2,$3,$4, now())
        ON CONFLICT (problem_id) DO UPDATE SET
-         steps=EXCLUDED.steps, files=EXCLUDED.files, mins=EXCLUDED.mins, notes=EXCLUDED.notes,
-         diagram=EXCLUDED.diagram, done_on=EXCLUDED.done_on, redone_on=EXCLUDED.redone_on, updated_at=now()`,
-      [id, JSON.stringify(steps), next.files, next.mins, next.notes, next.diagram, doneOn, redoneOn]
+         steps=EXCLUDED.steps, done_on=EXCLUDED.done_on, redone_on=EXCLUDED.redone_on, updated_at=now()`,
+      [id, JSON.stringify(steps), doneOn, redoneOn]
     );
-    const { rows } = await tx.query(`${SELECT} WHERE p.id = $1`, [id]);
-    return toView(rows[0], tz);
   });
+  return get(db, id, tz);
+}
+
+const ATTEMPT_FIELDS = {
+  nouns: ["nouns", (v) => optText(v, "nouns", 20000)],
+  verbs: ["verbs", (v) => optText(v, "verbs", 20000)],
+  design: ["design", (v) => optText(v, "design", 20000)],
+  diagram: ["diagram", (v) => optText(v, "diagram", 50000, { nullable: true })],
+  code: ["code", (v) => JSON.stringify(codeFiles(v))],
+  twistNotes: ["twist_notes", (v) => optText(v, "twistNotes", 20000)],
+  review: ["review", (v) => optText(v, "review", 20000)],
+  filesTouched: ["files_touched", (v) => optInt(v, "filesTouched", 1000)],
+  mins: ["mins", (v) => optInt(v, "mins", 100000)],
+};
+
+// Saves part of a worksheet. Attempt 1 exists implicitly; attempt 2 only after Start redo.
+async function updateAttempt(db, id, nRaw, body, tz) {
+  const n = Number(nRaw);
+  if (n !== 1 && n !== 2) throw new HttpError(404, "Attempt must be 1 (first) or 2 (redo)");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Expected a JSON object");
+
+  const sets = [];
+  const params = [id, n];
+  for (const [key, [col, check]] of Object.entries(ATTEMPT_FIELDS)) {
+    if (key in body) {
+      params.push(check(body[key]));
+      sets.push(`${col} = $${params.length}`);
+    }
+  }
+  let addMins = 0;
+  if ("addMins" in body && "mins" in body) throw new HttpError(400, "send mins or addMins, not both");
+  if ("addMins" in body) addMins = optInt(body.addMins, "addMins", 24 * 60) || 0;
+  if (addMins) sets.push(`mins = COALESCE(mins, 0) + ${addMins}`);
+  if (!sets.length) throw new HttpError(400, "Nothing to save");
+
+  await db.transaction(async (tx) => {
+    const { rows } = await tx.query(`${SELECT} WHERE p.id = $1`, [id]);
+    if (!rows.length) throw new HttpError(404, "No such problem");
+    if (n === 1 && redoInProgress(rows[0])) {
+      throw new HttpError(409, "Your first attempt is locked while the redo is in progress");
+    }
+    if (n === 1) await tx.query("INSERT INTO attempts (problem_id, n) VALUES ($1, 1) ON CONFLICT DO NOTHING", [id]);
+    const res = await tx.query(
+      `UPDATE attempts SET ${sets.join(", ")}, updated_at = now() WHERE problem_id = $1 AND n = $2`,
+      params
+    );
+    if (!res.affectedRows && !res.rowCount) throw new HttpError(409, "Start the redo before writing in it");
+  });
+  return get(db, id, tz);
+}
+
+async function startRedo(db, id, tz) {
+  await db.transaction(async (tx) => {
+    const { rows } = await tx.query("SELECT p.id, g.done_on FROM problems p LEFT JOIN progress g ON g.problem_id = p.id WHERE p.id = $1", [id]);
+    if (!rows.length) throw new HttpError(404, "No such problem");
+    if (!rows[0].done_on) throw new HttpError(409, "Finish the review step before starting the redo");
+    await tx.query(
+      `INSERT INTO attempts (problem_id, n, started_on) VALUES ($1, 2, $2)
+       ON CONFLICT (problem_id, n) DO UPDATE SET started_on = COALESCE(attempts.started_on, EXCLUDED.started_on)`,
+      [id, today(tz)]
+    );
+  });
+  return get(db, id, tz);
 }
 
 async function createCustom(db, body, tz) {
@@ -175,11 +274,15 @@ async function deleteCustom(db, id) {
   await db.query("DELETE FROM problems WHERE id = $1", [id]);
 }
 
-// Full backup, twists included, for the export button.
+// Full backup, twists and worksheets included, for the export button.
 async function exportAll(db) {
   const problems = (await db.query("SELECT * FROM problems ORDER BY sort_order")).rows;
-  const progress = (await db.query("SELECT * FROM progress")).rows;
-  return { exportedAt: new Date().toISOString(), problems, progress };
+  const progress = (await db.query("SELECT problem_id, steps, done_on, redone_on, updated_at FROM progress")).rows;
+  const attempts = (await db.query("SELECT * FROM attempts ORDER BY problem_id, n")).rows;
+  return { exportedAt: new Date().toISOString(), problems, progress, attempts };
 }
 
-module.exports = { HttpError, list, get, updateProgress, createCustom, deleteCustom, exportAll, today, addDays };
+module.exports = {
+  HttpError, list, get, updateProgress, updateAttempt, startRedo,
+  createCustom, deleteCustom, exportAll, today, addDays,
+};

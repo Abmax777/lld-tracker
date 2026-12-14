@@ -49,6 +49,36 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    id: 3,
+    name: "worksheets: one attempt per try (1 = first, 2 = redo)",
+    async up(db) {
+      await db.query(`
+        CREATE TABLE attempts (
+          problem_id    TEXT NOT NULL REFERENCES problems(id) ON DELETE CASCADE,
+          n             INTEGER NOT NULL CHECK (n IN (1, 2)),
+          nouns         TEXT NOT NULL DEFAULT '',
+          verbs         TEXT NOT NULL DEFAULT '',
+          design        TEXT NOT NULL DEFAULT '',
+          diagram       TEXT,
+          code          JSONB NOT NULL DEFAULT '[]',  -- [{ "name": "Game.java", "code": "..." }]
+          twist_notes   TEXT NOT NULL DEFAULT '',
+          review        TEXT NOT NULL DEFAULT '',
+          files_touched INTEGER,
+          mins          INTEGER,
+          started_on    TEXT,
+          created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (problem_id, n)
+        )`);
+      // Carry over anything written in the old single-note layout.
+      // The old progress columns (notes, diagram, files, mins) stay in place but are no longer used.
+      await db.query(`
+        INSERT INTO attempts (problem_id, n, review, diagram, files_touched, mins)
+        SELECT problem_id, 1, notes, diagram, files, mins FROM progress
+        WHERE notes <> '' OR diagram IS NOT NULL OR files IS NOT NULL OR mins IS NOT NULL`);
+    },
+  },
 ];
 
 async function migrate(db, log = () => {}) {

@@ -68,47 +68,98 @@ test("twist step can't be ticked without a first version", async () => {
   assert.deepEqual(r.body.progress.steps, [1, 1, 0, 0, 0]);
 });
 
-test("partial updates leave other fields alone", async () => {
-  await auth(request(app).patch("/api/problems/snake-ladder/progress")).send({ notes: "hello", files: 3 }).expect(200);
-  const r = await auth(request(app).patch("/api/problems/snake-ladder/progress")).send({ addMins: 25 }).expect(200);
-  assert.equal(r.body.progress.notes, "hello");
-  assert.equal(r.body.progress.files, 3);
-  assert.equal(r.body.progress.mins, 25);
-  const r2 = await auth(request(app).patch("/api/problems/snake-ladder/progress")).send({ addMins: 5 }).expect(200);
-  assert.equal(r2.body.progress.mins, 30);
+const A = (id, n = 1) => auth(request(app).patch(`/api/problems/${id}/attempts/${n}`));
+const PR = (id) => auth(request(app).patch(`/api/problems/${id}/progress`));
+
+test("worksheet: partial saves leave other fields alone; minutes add up", async () => {
+  await A("snake-ladder").send({ nouns: "Board, Player, Die", verbs: "roll, move" }).expect(200);
+  await A("snake-ladder").send({ code: [{ name: "Game.java", code: "class Game {}" }, { name: "Board.java", code: "" }] }).expect(200);
+  await A("snake-ladder").send({ addMins: 25 }).expect(200);
+  const r = await A("snake-ladder").send({ addMins: 5, review: "jumps were a Strategy" }).expect(200);
+  const a = r.body.attempts.first;
+  assert.equal(a.nouns, "Board, Player, Die");
+  assert.equal(a.verbs, "roll, move");
+  assert.deepEqual(a.code.map((f) => f.name), ["Game.java", "Board.java"]);
+  assert.equal(a.mins, 30);
+  assert.equal(a.review, "jumps were a Strategy");
+  assert.equal(r.body.attempts.redo, null);
+});
+
+test("a fresh problem has an empty first worksheet; the list carries no worksheets", async () => {
+  const r = await auth(request(app).get("/api/problems/elevator")).expect(200);
+  assert.equal(r.body.attempts.first.nouns, "");
+  assert.deepEqual(r.body.attempts.first.code, []);
+  const list = (await auth(request(app).get("/api/problems"))).body;
+  assert.equal(list[0].attempts, undefined);
+});
+
+test("bad code files are rejected", async () => {
+  let r = await A("chess").send({ code: [{ name: "A.java", code: "" }, { name: "a.java", code: "" }] }).expect(400);
+  assert.match(r.body.error, /two files/);
+  r = await A("chess").send({ code: [{ name: "../evil", code: "" }] }).expect(400);
+  assert.match(r.body.error, /valid file name/);
+  await A("chess").send({ code: "nope" }).expect(400);
+  await A("chess", 3).send({ nouns: "x" }).expect(404);
+  await A("chess").send({}).expect(400);
+  await A("chess").send({ mins: 3, addMins: 2 }).expect(400);
 });
 
 test("review step sets the done date and a redo 7 days later; unticking clears it", async () => {
-  const r = await auth(request(app).patch("/api/problems/vending-machine/progress")).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
+  const r = await PR("vending-machine").send({ steps: [1, 1, 1, 1, 1] }).expect(200);
   const today = P.today("Asia/Kolkata");
   assert.equal(r.body.progress.doneOn, today);
   assert.equal(r.body.progress.redoDue, P.addDays(today, 7));
   assert.equal(r.body.progress.isDue, false);
-  const r2 = await auth(request(app).patch("/api/problems/vending-machine/progress")).send({ redone: true }).expect(200);
-  assert.equal(r2.body.progress.redoneOn, today);
-  const r3 = await auth(request(app).patch("/api/problems/vending-machine/progress")).send({ steps: [1, 1, 1, 1, 0] }).expect(200);
+  const r3 = await PR("vending-machine").send({ steps: [1, 1, 1, 1, 0] }).expect(200);
   assert.equal(r3.body.progress.doneOn, null);
-  assert.equal(r3.body.progress.redoneOn, null);
 });
 
 test("a redo becomes due after 7 days", async () => {
-  await auth(request(app).patch("/api/problems/library/progress")).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
+  await PR("library").send({ steps: [1, 1, 1, 1, 1] }).expect(200);
   await db.query("UPDATE progress SET done_on = $1 WHERE problem_id = 'library'", [P.addDays(P.today("Asia/Kolkata"), -7)]);
   const r = await auth(request(app).get("/api/problems/library")).expect(200);
   assert.equal(r.body.progress.isDue, true);
 });
 
-test("redo can't be marked before the review step", async () => {
-  await auth(request(app).patch("/api/problems/elevator/progress")).send({ redone: true }).expect(409);
+test("redo: blank sheet, first attempt hidden and locked until finished, then both visible", async () => {
+  const id = "splitwise";
+  await A(id).send({ nouns: "User, Expense, Split", code: [{ name: "Split.java", code: "interface Split {}" }] }).expect(200);
+  await auth(request(app).post(`/api/problems/${id}/redo`)).expect(409);           // not reviewed yet
+  await PR(id).send({ redone: true }).expect(409);                                   // not reviewed yet
+  await PR(id).send({ steps: [1, 1, 1, 1, 1] }).expect(200);
+  await A(id, 2).send({ nouns: "x" }).expect(409);                                   // redo not started
+  await PR(id).send({ redone: true }).expect(409);                                   // redo not started
+
+  let r = await auth(request(app).post(`/api/problems/${id}/redo`)).expect(200);
+  assert.deepEqual(r.body.attempts.first, { hidden: true });
+  assert.equal(r.body.attempts.redo.nouns, "");
+  assert.equal(r.body.progress.redoInProgress, true);
+  assert.equal(r.body.progress.redoStartedOn, P.today("Asia/Kolkata"));
+  assert.ok(!JSON.stringify(r.body).includes("interface Split"));                    // nothing leaks
+
+  r = await A(id).send({ review: "peek" }).expect(409);
+  assert.match(r.body.error, /locked/);
+  r = await A(id, 2).send({ nouns: "User, Expense, Strategy" }).expect(200);
+  assert.deepEqual(r.body.attempts.first, { hidden: true });
+
+  r = await PR(id).send({ redone: true }).expect(200);
+  assert.equal(r.body.progress.redoInProgress, false);
+  assert.equal(r.body.attempts.first.nouns, "User, Expense, Split");
+  assert.equal(r.body.attempts.redo.nouns, "User, Expense, Strategy");
+  assert.equal(r.body.progress.redoneOn, P.today("Asia/Kolkata"));
+
+  r = await auth(request(app).post(`/api/problems/${id}/redo`)).expect(200);        // starting again is harmless
+  assert.equal(r.body.attempts.redo.nouns, "User, Expense, Strategy");
 });
 
 test("bad input is rejected with a clear message", async () => {
-  const r = await auth(request(app).patch("/api/problems/logger/progress")).send({ steps: [1, 2, 0] }).expect(400);
+  const r = await PR("logger").send({ steps: [1, 2, 0] }).expect(400);
   assert.match(r.body.error, /steps/);
-  await auth(request(app).patch("/api/problems/logger/progress")).send({ files: -1 }).expect(400);
-  await auth(request(app).patch("/api/problems/logger/progress")).send({ notes: 5 }).expect(400);
-  await auth(request(app).patch("/api/problems/nope/progress")).send({ notes: "x" }).expect(404);
-  await auth(request(app).patch("/api/problems/logger/progress")).set("Content-Type", "application/json").send("{bad").expect(400);
+  await A("logger").send({ filesTouched: -1 }).expect(400);
+  await A("logger").send({ review: 5 }).expect(400);
+  await A("nope").send({ review: "x" }).expect(404);
+  await PR("nope").send({ steps: [0, 0, 0, 0, 0] }).expect(404);
+  await PR("logger").set("Content-Type", "application/json").send("{bad").expect(400);
 });
 
 test("custom problems: create, twist sealed, delete; built-ins can't be deleted", async () => {
@@ -130,6 +181,7 @@ test("export includes everything", async () => {
   const r = await auth(request(app).get("/api/export")).expect(200);
   assert.equal(r.body.problems.length, 20);
   assert.ok(r.body.progress.length > 0);
+  assert.ok(r.body.attempts.some((a) => a.problem_id === "snake-ladder"));
   assert.match(r.headers["content-disposition"], /attachment/);
 });
 
