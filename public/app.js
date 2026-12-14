@@ -942,6 +942,51 @@ function noteEl(t) {
 }
 
 // --- code boxes: a small editor with brackets, indenting and highlighting ---
+// Indenting for pseudocode, close to what LeetCode's editor does:
+//   Enter keeps the current indent, adds a level after { ( [ or :,
+//   and opens a block when pressed between a pair like {|};
+//   typing } ) ] on an empty line steps back a level;
+//   Backspace inside leading spaces removes a whole level.
+const IND = "    ";
+const PAIRS = { "{": "}", "(": ")", "[": "]" };
+const PSEUDO_KEYS = {
+  Tab: (ed) => (ed.somethingSelected() ? ed.indentSelection("add") : ed.replaceSelection(IND, "end")),
+  "Shift-Tab": (ed) => ed.indentSelection("subtract"),
+  Enter: (ed) => {
+    if (ed.somethingSelected()) ed.replaceSelection("");
+    const pos = ed.getCursor(), line = ed.getLine(pos.line);
+    const before = line.slice(0, pos.ch), after = line.slice(pos.ch);
+    const base = before.match(/^\s*/)[0];
+    const last = before.trimEnd().slice(-1);
+    if (PAIRS[last] && after.trimStart().startsWith(PAIRS[last])) {
+      // {|}  ->  {\n    |\n}
+      ed.replaceRange("\n" + base + IND + "\n" + base, pos, { line: pos.line, ch: pos.ch + after.length - after.trimStart().length });
+      ed.setCursor({ line: pos.line + 1, ch: base.length + IND.length });
+      return;
+    }
+    const extra = PAIRS[last] || last === ":" ? IND : "";
+    ed.replaceRange("\n" + base + extra, pos, { line: pos.line, ch: pos.ch + after.length - after.trimStart().length });
+  },
+  Backspace: (ed) => {
+    if (ed.somethingSelected()) return CodeMirror.Pass;
+    const pos = ed.getCursor(), before = ed.getLine(pos.line).slice(0, pos.ch);
+    if (!before || /\S/.test(before)) return CodeMirror.Pass;
+    const cut = before.length % IND.length || IND.length;
+    ed.replaceRange("", { line: pos.line, ch: pos.ch - cut }, pos);
+  },
+};
+for (const close of ["}", ")", "]"]) {
+  PSEUDO_KEYS[`'${close}'`] = (ed) => {
+    const pos = ed.getCursor(), line = ed.getLine(pos.line);
+    if (ed.somethingSelected() || line.charAt(pos.ch) === close) return CodeMirror.Pass; // let auto-close step over it
+    const before = line.slice(0, pos.ch);
+    if (before.length && !/\S/.test(before)) {
+      ed.replaceRange(close, { line: pos.line, ch: Math.max(0, pos.ch - IND.length) }, pos);
+      return;
+    }
+    return CodeMirror.Pass;
+  };
+}
 function codeEl(c) {
   const box = el("div", { class: "codebox", "data-id": c.id });
   const head = el("div", { class: "cbhead", title: "Drag to move" }, "Code");
@@ -953,20 +998,13 @@ function codeEl(c) {
   if (window.CodeMirror) {
     cm = CodeMirror(wrap, {
       value: c.text, mode: "text/x-java", lineNumbers: true, indentUnit: 4, tabSize: 4, indentWithTabs: false,
-      matchBrackets: true, autoCloseBrackets: true, lineWrapping: false,
-      extraKeys: {
-        Tab: (ed) => (ed.somethingSelected() ? ed.indentSelection("add") : ed.replaceSelection("    ", "end")),
-        "Shift-Tab": (ed) => ed.indentSelection("subtract"),
-        // Pseudocode often opens a block with ":" (if x:, for each y:). Indent after it too.
-        Enter: (ed) => {
-          const pos = ed.getCursor(), before = ed.getLine(pos.line).slice(0, pos.ch);
-          if (/:\s*$/.test(before) && !ed.somethingSelected()) {
-            const indent = before.match(/^\s*/)[0];
-            ed.replaceSelection("\n" + indent + "    ", "end");
-          } else ed.execCommand("newlineAndIndent");
-        },
-        Esc: (ed) => ed.getInputField().blur(),
-      },
+      matchBrackets: true,
+      // Auto-close pairs, but leave Enter to PSEUDO_KEYS so there's one set of indent rules.
+      autoCloseBrackets: { pairs: "()[]{}''\"\"", explode: "" }, lineWrapping: false,
+      // Java colouring, but not Java's indent rules: those treat a line without ";" as an
+      // unfinished statement and push the next line right, which is every line of pseudocode.
+      smartIndent: false, electricChars: false,
+      extraKeys: { ...PSEUDO_KEYS, Esc: (ed) => ed.getInputField().blur() },
     });
     cm.setSize("100%", "100%");
     R.cms.set(c.id, cm);
