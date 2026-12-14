@@ -52,6 +52,7 @@ function toSummary(row, tz) {
     // so it can't be peeked at in the network tab either.
     twist: unlocked ? row.twist : null,
     twistLocked: !unlocked,
+    statement: row.statement || null,
     hint: row.hint,
     patterns: row.patterns || [],
     custom: row.custom,
@@ -71,6 +72,8 @@ function toAttempt(a) {
   if (!a) return null;
   return {
     n: a.n,
+    functional: a.functional ?? "",
+    nonfunctional: a.nonfunctional ?? "",
     nouns: a.nouns,
     verbs: a.verbs,
     design: a.design,
@@ -186,6 +189,8 @@ async function updateProgress(db, id, body, tz) {
 }
 
 const ATTEMPT_FIELDS = {
+  functional: ["functional", (v) => optText(v, "functional", 20000)],
+  nonfunctional: ["nonfunctional", (v) => optText(v, "nonfunctional", 20000)],
   nouns: ["nouns", (v) => optText(v, "nouns", 20000)],
   verbs: ["verbs", (v) => optText(v, "verbs", 20000)],
   design: ["design", (v) => optText(v, "design", 20000)],
@@ -297,15 +302,17 @@ async function createCustom(db, body, tz) {
     throw new HttpError(400, "requirements must be up to 15 lines of at most 300 characters");
   }
   const requirements = reqs.map((r) => r.trim()).filter(Boolean);
-  if (!requirements.length) throw new HttpError(400, "add at least one requirement");
+  const context = optText(body.statement ?? "", "statement", 10000).trim();
+  if (!requirements.length && !context) throw new HttpError(400, "add a problem statement or at least one requirement");
+  const statement = context ? { brief: title, context, clarifications: [], outOfScope: [] } : null;
   const twist = optText(body.twist ?? "", "twist", 1000).trim();
   const hint = optText(body.hint ?? "", "hint", 1000).trim();
   const id = "custom-" + crypto.randomBytes(5).toString("hex");
   const { rows } = await db.query("SELECT COALESCE(MAX(sort_order), 0) AS m FROM problems");
   await db.query(
-    `INSERT INTO problems (id, stage, stage_name, sort_order, title, requirements, twist, hint, patterns, custom)
-     VALUES ($1,'C','Your problems',$2,$3,$4,$5,$6,'[]',TRUE)`,
-    [id, Math.max(10000, Number(rows[0].m) + 10), title, JSON.stringify(requirements), twist, hint]
+    `INSERT INTO problems (id, stage, stage_name, sort_order, title, requirements, twist, hint, patterns, custom, statement)
+     VALUES ($1,'C','Your problems',$2,$3,$4,$5,$6,'[]',TRUE,$7)`,
+    [id, Math.max(10000, Number(rows[0].m) + 10), title, JSON.stringify(requirements), twist, hint, statement && JSON.stringify(statement)]
   );
   return get(db, id, tz);
 }

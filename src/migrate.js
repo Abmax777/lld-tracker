@@ -2,6 +2,7 @@
 // in schema_migrations. Never edit a migration that has shipped; add a new one.
 
 const SEED = require("./seed-problems");
+const STATEMENTS = require("./statements");
 
 const MIGRATIONS = [
   {
@@ -111,6 +112,19 @@ const MIGRATIONS = [
           `UPDATE attempts SET rough_notes = $3, rough_sketch = $4 WHERE problem_id = $1 AND n = $2`,
           [r.problem_id, r.n, JSON.stringify(notes), JSON.stringify(strokes)]
         );
+      }
+    },
+  },
+  {
+    id: 6,
+    name: "detailed problem statements; requirements boxes on worksheets",
+    async up(db) {
+      // { brief, context, clarifications: [[q, a]], outOfScope: [] }; null = none written
+      await db.query(`ALTER TABLE problems ADD COLUMN statement JSONB`);
+      await db.query(`ALTER TABLE attempts ADD COLUMN functional TEXT NOT NULL DEFAULT ''`);
+      await db.query(`ALTER TABLE attempts ADD COLUMN nonfunctional TEXT NOT NULL DEFAULT ''`);
+      for (const [id, st] of Object.entries(STATEMENTS)) {
+        await db.query(`UPDATE problems SET statement = $2 WHERE id = $1 AND NOT custom`, [id, JSON.stringify(st)]);
       }
     },
   },

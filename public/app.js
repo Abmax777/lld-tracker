@@ -1,5 +1,5 @@
 {
-const STEPS = ["Listed nouns and verbs", "Sketched classes on paper", "First version runs end to end", "Twist done", "Reviewed and compared, note written"];
+const STEPS = ["Wrote requirements, nouns and verbs", "Sketched classes on paper", "First version runs end to end", "Twist done", "Reviewed and compared, note written"];
 const PN = { "strategy": "Strategy", "factory-method": "Factory method", "state": "State", "observer": "Observer", "decorator": "Decorator", "command": "Command", "chain-of-responsibility": "Chain of responsibility", "singleton": "Singleton", "builder": "Builder" };
 const DIAG0 = "classDiagram\n  class Game {\n    +play()\n  }\n  class Board\n  Game --> Board";
 const NEW = "__new";
@@ -155,7 +155,11 @@ function open(id) {
 }
 
 // ---------- one problem ----------
-function renderSheet() { renderSheetInner(); renderRough(); }
+function renderSheet() {
+  renderSheetInner();
+  renderRough();
+  if (isRoughOpen() && R.id && details[R.id]) fillStatement(details[R.id]); // e.g. the twist just opened
+}
 function renderSheetInner() {
   const sh = $("sheet");
   sh.textContent = "";
@@ -175,10 +179,23 @@ function renderSheetInner() {
   sh.appendChild(el("div", { class: "meta" }, `${d.stageName} · step ${nSteps(d)} of 5`));
 
   let sec = el("div", { class: "sec" });
-  sec.appendChild(el("h3", null, "Requirements"));
-  const ul = el("ul");
-  d.requirements.forEach((r) => ul.appendChild(el("li", null, r)));
-  sec.appendChild(ul);
+  if (d.statement) {
+    sec.appendChild(el("h3", null, "Problem statement"));
+    sec.appendChild(statementBlock(d));
+    if (d.requirements.length) {
+      const ref = el("details", { class: "ref" });
+      ref.appendChild(el("summary", null, "Compare with our requirements (open after writing yours)"));
+      const ul = el("ul");
+      d.requirements.forEach((r) => ul.appendChild(el("li", null, r)));
+      ref.appendChild(ul);
+      sec.appendChild(ref);
+    }
+  } else {
+    sec.appendChild(el("h3", null, "Requirements"));
+    const ul = el("ul");
+    d.requirements.forEach((r) => ul.appendChild(el("li", null, r)));
+    sec.appendChild(ul);
+  }
   sh.appendChild(sec);
 
   sec = el("div", { class: "sec" });
@@ -283,6 +300,27 @@ function redoCard(d, view) {
   return sec;
 }
 
+// The interviewer's side of the conversation: opening line, scenario, answers, limits.
+function statementBlock(d) {
+  const st = d.statement;
+  const box = el("div", { class: "stmt" });
+  box.appendChild(el("p", { class: "brief" }, `"${st.brief}"`));
+  if (st.context) box.appendChild(el("p", null, st.context));
+  if (st.clarifications?.length) {
+    box.appendChild(el("div", { class: "stlab" }, "What the interviewer said when asked"));
+    const dl = el("dl", { class: "qa" });
+    st.clarifications.forEach(([q, a]) => { dl.appendChild(el("dt", null, q)); dl.appendChild(el("dd", null, a)); });
+    box.appendChild(dl);
+  }
+  if (st.outOfScope?.length) {
+    box.appendChild(el("div", { class: "stlab" }, "Out of scope"));
+    const ul = el("ul");
+    st.outOfScope.forEach((x) => ul.appendChild(el("li", null, x)));
+    box.appendChild(ul);
+  }
+  return box;
+}
+
 // Which worksheet the page shows: the redo while it's in progress, your choice after.
 function currentView(d) {
   const s = d.progress;
@@ -297,14 +335,23 @@ function worksheet(d, a, n) {
   const wrap = el("div", { class: "ws" });
   wrap.appendChild(el("h3", { class: "wshead" }, n === 1 ? "Worksheet: first attempt" : "Worksheet: redo"));
 
-  let sec = step("1", "Entities and actions", "Nouns tend to become classes or fields, verbs become methods. Write them before any class.");
+  let sec = step("1", "Requirements", "Turn the statement into a list: what the system must do, and the limits it works within. One per line.");
+  const gr = el("div", { class: "grid2" });
+  gr.appendChild(textField(`functional-${n}`, "Functional (what it does)", a.functional, (v) => changeAttempt(id, n, { functional: v }, 800),
+    "Players take turns placing X or O\nReject a move on a taken cell\nDetect win and draw"));
+  gr.appendChild(textField(`nonfunctional-${n}`, "Non-functional and constraints", a.nonfunctional, (v) => changeAttempt(id, n, { nonfunctional: v }, 800),
+    "Runs in the terminal\nOne machine, no network\nEasy to add new rules"));
+  sec.appendChild(gr);
+  wrap.appendChild(sec);
+
+  sec = step("2", "Entities and actions", "Pick the nouns and verbs out of your requirements. Nouns tend to become classes or fields, verbs become methods.");
   const g = el("div", { class: "grid2" });
   g.appendChild(textField(`nouns-${n}`, "Nouns (things)", a.nouns, (v) => changeAttempt(id, n, { nouns: v }, 800), "Board\nCell\nPlayer\nMove"));
   g.appendChild(textField(`verbs-${n}`, "Verbs (actions)", a.verbs, (v) => changeAttempt(id, n, { verbs: v }, 800), "place a mark\ncheck for a win\nswitch turn"));
   sec.appendChild(g);
   wrap.appendChild(sec);
 
-  sec = step("2", "Class design", "Who owns what, who talks to whom, and which part is most likely to change.");
+  sec = step("3", "Class design", "Who owns what, who talks to whom, and which part is most likely to change.");
   sec.appendChild(textField(`design-${n}`, "Responsibilities and relationships", a.design, (v) => changeAttempt(id, n, { design: v }, 800),
     "Game owns Board and two Players.\nPlayer decides the next move; Board only knows cells.\nWinRule checks rows, columns, diagonals."));
   const df = textField(`diagram-${n}`, "Class diagram (Mermaid text)", a.diagram ?? "", (v) => { changeAttempt(id, n, { diagram: v }, 800); drawDiagSoon(`diag-${n}`, v); }, DIAG0, true);
@@ -316,12 +363,12 @@ function worksheet(d, a, n) {
   sec.appendChild(df);
   wrap.appendChild(sec);
 
-  sec = step("3", "Implementation", "Type it yourself. Tab indents, brackets close on their own. It doesn't run here; paste into your IDE to compile.");
+  sec = step("4", "Implementation", "Type it yourself. Tab indents, brackets close on their own. It doesn't run here; paste into your IDE to compile.");
   sec.appendChild(codeEditor(id, a, n));
   wrap.appendChild(sec);
 
   const twistOpen = n === 2 || !d.twistLocked;
-  sec = step("4", "The twist", twistOpen ? "How did your design absorb the change request? What did you have to edit?" : "Opens with the change request once your first version runs.");
+  sec = step("5", "The twist", twistOpen ? "How did your design absorb the change request? What did you have to edit?" : "Opens with the change request once your first version runs.");
   if (twistOpen) {
     sec.appendChild(textField(`twist-${n}`, "What changed", a.twistNotes, (v) => changeAttempt(id, n, { twistNotes: v }, 800),
       "Added BotPlayer behind the Player interface. Game loop untouched. Board size moved into the constructor."));
@@ -331,7 +378,7 @@ function worksheet(d, a, n) {
   }
   wrap.appendChild(sec);
 
-  sec = step("5", "Review", "Compare with a reference solution. Note what broke and which principle would have saved you.");
+  sec = step("6", "Review", "Compare with a reference solution. Note what broke and which principle would have saved you.");
   sec.appendChild(textField(`review-${n}`, "Review note", a.review, (v) => changeAttempt(id, n, { review: v }, 800),
     "3 lines is enough. E.g. win check lived in Game; N×N made me rewrite it; WinRule should have been its own class."));
   const g3 = el("div", { class: "grid2" });
@@ -493,6 +540,7 @@ function compare(d) {
       col.appendChild(el("div", { class: "cmplab" }, title));
       col.appendChild(el("pre", { class: "cmptext" + (text ? "" : " empty") }, text || "(empty)"));
     };
+    block("Functional requirements", a.functional); block("Non-functional and constraints", a.nonfunctional);
     block("Nouns", a.nouns); block("Verbs", a.verbs); block("Responsibilities", a.design);
     col.appendChild(el("div", { class: "cmplab" }, "Class diagram"));
     col.appendChild(el("div", { class: "diag", "data-src": a.diagram || "" }));
@@ -529,7 +577,8 @@ function renderNewForm(sh) {
   const form = el("form", { class: "form sec", novalidate: "" });
   const fields = [
     ["title", "Title", "input", "e.g. Meeting room scheduler"],
-    ["requirements", "Requirements, one per line", "textarea", "Book a room for a time slot\nNo overlapping bookings\nList free rooms for a slot"],
+    ["statement", "Problem statement, as the interviewer gave it", "textarea", "Design a meeting room booking system for an office. Rooms have a capacity..."],
+    ["requirements", "Reference requirements, one per line (optional)", "textarea", "Book a room for a time slot\nNo overlapping bookings\nList free rooms for a slot"],
     ["twist", "Twist (optional; write it now, it's hidden until step 3)", "textarea", "e.g. Recurring weekly bookings"],
     ["hint", "Nudge for when you're stuck (optional)", "textarea", ""],
   ];
@@ -554,10 +603,11 @@ function renderNewForm(sh) {
     const title = $("n-title").value.trim();
     const requirements = $("n-requirements").value.split("\n").map((x) => x.trim()).filter(Boolean);
     if (!title) { err.textContent = "Give it a title"; $("n-title").focus(); return; }
-    if (!requirements.length) { err.textContent = "Add at least one requirement"; $("n-requirements").focus(); return; }
+    const statement = $("n-statement").value.trim();
+    if (!requirements.length && !statement) { err.textContent = "Add the problem statement or at least one requirement"; $("n-statement").focus(); return; }
     save.disabled = true;
     try {
-      const p = await api("POST", "/api/problems", { title, requirements, twist: $("n-twist").value, hint: $("n-hint").value });
+      const p = await api("POST", "/api/problems", { title, statement, requirements, twist: $("n-twist").value, hint: $("n-hint").value });
       absorb(p);
       await reload();
       open(p.id);
@@ -632,8 +682,8 @@ function editing() {
 const PAGE_W = 1200;
 const R = { key: null, id: null, n: 1, tool: "type", color: "ink", width: 3, strokes: [], notes: [], undo: [], live: null, erased: null, h: 1200, lastTa: null };
 const roughEl = $("rough"), page = $("roughPage"), layer = $("roughNotes"), canvas = $("roughCanvas"), ctx = canvas.getContext("2d");
-const TARGETS = [["nouns", "Nouns"], ["verbs", "Verbs"], ["design", "Class design notes"], ["twistNotes", "Twist: what changed"], ["review", "Review note"]];
-const DOM_ID = { nouns: "nouns", verbs: "verbs", design: "design", twistNotes: "twist", review: "review" };
+const TARGETS = [["functional", "Functional"], ["nonfunctional", "Non-functional"], ["nouns", "Nouns"], ["verbs", "Verbs"], ["design", "Design notes"], ["twistNotes", "Twist notes"], ["review", "Review"]];
+const DOM_ID = { functional: "functional", nonfunctional: "nonfunctional", nouns: "nouns", verbs: "verbs", design: "design", twistNotes: "twist", review: "review" };
 
 const roughAttempt = () => details[R.id]?.attempts?.[slot(R.n)];
 const usable = () => { const a = roughAttempt(); return Boolean(a && !a.hidden); };
@@ -668,10 +718,44 @@ function renderRough() {
   $("roughMsg").textContent = "";
   layer.textContent = "";
   R.notes.forEach((t) => layer.appendChild(noteEl(t)));
+  fillStatement(d);
   R.h = 0;
   fitHeight();
   sizeCanvas();
 }
+
+// --- problem statement panel: peek at it while you think, hide it when it's in the way ---
+function fillStatement(d) {
+  const body = $("stBody");
+  const keep = body.dataset.for === d?.id ? body.scrollTop : 0; // refilling the same problem keeps your place
+  body.dataset.for = d?.id || "";
+  body.textContent = "";
+  requestAnimationFrame(() => (body.scrollTop = keep));
+  if (!d) { body.appendChild(el("p", { class: "hint" }, "Open a problem first.")); return; }
+  if (d.statement) body.appendChild(statementBlock(d));
+  else {
+    const ul = el("ul");
+    d.requirements.forEach((r) => ul.appendChild(el("li", null, r)));
+    body.appendChild(ul);
+  }
+  if (!d.twistLocked && d.twist) {
+    const tw = el("div", { class: "tw" });
+    tw.appendChild(el("b", null, "Change request"));
+    tw.appendChild(el("p", null, d.twist));
+    body.appendChild(tw);
+  }
+}
+function showStatement(on) {
+  $("stPanel").hidden = !on;
+  $("stToggle").setAttribute("aria-pressed", String(on));
+  try { localStorage.setItem("lld-st", on ? "1" : "0"); } catch {}
+}
+$("stToggle").addEventListener("click", () => showStatement($("stPanel").hidden));
+$("stHide").addEventListener("click", () => showStatement(false));
+try { showStatement(localStorage.getItem("lld-st") !== "0"); } catch { showStatement(true); }
+// The panel sits just under the toolbar, whose height depends on the window width.
+const barObs = new ResizeObserver(() => roughEl.style.setProperty("--barh", document.querySelector(".rbar").offsetHeight + "px"));
+barObs.observe(document.querySelector(".rbar"));
 
 // --- page height: always at least a screen, and 800 px of room below the lowest thing ---
 function contentBottom() {
@@ -769,7 +853,7 @@ $("roughSend").addEventListener("click", () => {
   const box = $(`f-${DOM_ID[field]}-${R.n}`);
   if (box) box.value = next; // keep the worksheet box behind the sheet in step
   ta.setSelectionRange(ta.selectionEnd, ta.selectionEnd); // one click, one add
-  msg.textContent = `Added to ${$("roughTarget").selectedOptions[0].textContent}`;
+  msg.textContent = "Added";
   setTimeout(() => { if (msg.textContent.startsWith("Added")) msg.textContent = ""; }, 2500);
 });
 
@@ -909,7 +993,8 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoSketch(); return; }
   if (e.ctrlKey || e.metaKey) return;
   const k = e.key.toLowerCase();
-  if (k === "t") setTool("type");
+  if (k === "s") showStatement($("stPanel").hidden);
+  else if (k === "t") setTool("type");
   else if (k === "p") setTool("pen");
   else if (k === "e") setTool("eraser");
 });

@@ -103,6 +103,17 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
 .editor .CodeMirror-matchingbracket{color:var(--ok)!important;font-weight:700}
 .editor textarea.code{width:100%;min-height:340px;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--soft)}
 
+/* problem statement */
+.stmt .brief{font-weight:700;font-size:18px;margin:0 0 8px}
+.stmt p{margin:0 0 10px}
+.stlab{font-size:13px;font-weight:600;color:var(--mut);margin:14px 0 6px}
+.qa{margin:0;display:grid;gap:2px}
+.qa dt{font-weight:600;margin-top:8px}
+.qa dd{margin:0 0 0 14px;padding-left:10px;border-left:2px solid var(--y)}
+.stmt ul{margin:0;padding-left:20px}
+details.ref{margin-top:16px;border:1px dashed var(--line);border-radius:8px;padding:2px 14px}
+details.ref ul{margin:0 0 12px}
+
 /* side by side */
 .cmp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px}
 .cmpcol h3{font-size:18px;margin-bottom:4px}
@@ -121,7 +132,7 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
 .rbar b{font-size:15px;max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rbar .sp{flex:1}
 .rtools,.rsend{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:14px}
-.rtools button.small[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.rtools button.small[aria-pressed=true],#stToggle[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .rsend select{min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);font:inherit;padding:0 8px}
 .swatch{width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;border:2px solid var(--bg);outline:1px solid var(--line)}
 .swatch[aria-pressed=true]{outline:3px solid var(--acc)}
@@ -137,6 +148,14 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
 .rough.tool-pen #roughCanvas{cursor:crosshair}
 .rough.tool-eraser #roughCanvas{cursor:cell}
 .note{position:absolute}
+.rough{--barh:57px}
+.stpanel{position:absolute;top:calc(var(--barh) + 12px);right:24px;bottom:16px;width:min(400px,calc(100% - 48px));z-index:2;display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.stpanel[hidden]{display:none}
+.sthead{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line)}
+.sthead .sp{flex:1}
+.stbody{overflow-y:auto;padding:14px 16px;font-size:15px;line-height:1.5}
+.stbody .stmt .brief{font-size:16px}
+.stbody .tw{margin-top:16px;border:2px solid var(--y);border-radius:8px;padding:10px 12px}
 .note textarea{display:block;width:100%;min-height:34px;margin:0;padding:3px 6px;border:1px dashed transparent;border-radius:4px;background:transparent;color:var(--ink);font:18px/1.5 Manrope,system-ui,sans-serif;resize:none;overflow:hidden}
 .note textarea:focus{outline:none;border-color:var(--acc)}
 .rough.tool-type .note:hover textarea{border-color:var(--line)}
@@ -194,8 +213,13 @@ button.small{min-height:36px;padding:0 12px;font-size:14px}
       <span class="hint" id="roughMsg" role="status"></span>
     </div>
     <span class="sp"></span>
+    <button type="button" class="small" id="stToggle" aria-pressed="true" aria-controls="stPanel" title="Show or hide the problem statement (S)">Statement</button>
     <button type="button" class="small" id="roughClose" title="Close (Esc)">Close</button>
   </div>
+  <aside class="stpanel" id="stPanel" aria-label="Problem statement">
+    <div class="sthead"><b>Problem statement</b><span class="sp"></span><button type="button" class="small" id="stHide">Hide</button></div>
+    <div class="stbody" id="stBody"></div>
+  </aside>
   <div class="rscroll" id="roughScroll" tabindex="-1">
     <div class="rpage" id="roughPage">
       <canvas id="roughCanvas" aria-label="Sketch layer"></canvas>

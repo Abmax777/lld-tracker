@@ -57,6 +57,27 @@ test("problems come back in order with the twist sealed", async () => {
   assert.deepEqual(r.body[0].progress.steps, [0, 0, 0, 0, 0]);
 });
 
+test("every built-in problem has a detailed statement that doesn't give away its twist", async () => {
+  const list = (await auth(request(app).get("/api/problems"))).body;
+  const all = (await db.query("SELECT id, twist, statement FROM problems WHERE NOT custom")).rows;
+  assert.equal(all.length, 20);
+  for (const p of all) {
+    const st = p.statement;
+    assert.ok(st && st.brief && st.context, `${p.id} has a statement`);
+    assert.ok(st.clarifications.length >= 5 && st.clarifications.every((c) => c.length === 2 && c[0] && c[1]), `${p.id} clarifications`);
+    assert.ok(st.outOfScope.length >= 2, `${p.id} out of scope`);
+    assert.ok(!JSON.stringify(st).includes(p.twist), `${p.id} statement doesn't contain the twist`);
+  }
+  assert.equal(list[0].statement.brief, "Design a tic-tac-toe game.");
+});
+
+test("worksheet requirements boxes save and stay separate", async () => {
+  const r = await A("trello").send({ functional: "Create boards", nonfunctional: "Single process" }).expect(200);
+  assert.equal(r.body.attempts.first.functional, "Create boards");
+  assert.equal(r.body.attempts.first.nonfunctional, "Single process");
+  await A("trello").send({ functional: 3 }).expect(400);
+});
+
 test("ticking the first-version step opens the twist", async () => {
   const r = await auth(request(app).patch("/api/problems/tic-tac-toe/progress")).send({ steps: [1, 1, 1, 0, 0] }).expect(200);
   assert.equal(r.body.twistLocked, false);
@@ -204,6 +225,10 @@ test("bad input is rejected with a clear message", async () => {
 test("custom problems: create, twist sealed, delete; built-ins can't be deleted", async () => {
   await auth(request(app).post("/api/problems")).send({ title: "", requirements: ["a"] }).expect(400);
   await auth(request(app).post("/api/problems")).send({ title: "X", requirements: [] }).expect(400);
+  const s = await auth(request(app).post("/api/problems")).send({ title: "Rooms", statement: "Book meeting rooms by the hour." }).expect(201);
+  assert.equal(s.body.statement.context, "Book meeting rooms by the hour.");
+  assert.deepEqual(s.body.requirements, []);
+  await auth(request(app).delete(`/api/problems/${s.body.id}`)).expect(204);
   const r = await auth(request(app).post("/api/problems"))
     .send({ title: "Meeting rooms", requirements: ["Book a room", " ", "No overlaps"], twist: "Recurring bookings" }).expect(201);
   assert.match(r.body.id, /^custom-/);
